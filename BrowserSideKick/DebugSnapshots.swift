@@ -16,10 +16,35 @@ enum DebugSnapshots {
 
     static func run(dir: String, model: AppModel, sidebar: SidebarController, prefs: AppPreferences, shortcuts: ShortcutManager) {
         var jobs: [(String, NSSize, AnyView)] = []
+        var prepare: [String: () -> Void] = [:]
         for page in SettingsView.Page.allCases {
             jobs.append(("settings-\(page.rawValue)", NSSize(width: 600, height: 760),
                          AnyView(SettingsView.pane(page).environment(model).environment(sidebar).environment(prefs).environment(shortcuts))))
         }
+        jobs.append(("sidebar", NSSize(width: 300, height: 520),
+                     AnyView(SidebarView().environment(model).environment(sidebar))))
+        // In-memory only: snapshot runs never save the library.
+        let demo: () -> Void = {
+            guard let id = model.store.library.spaces.first?.id else { return }
+            model.store.updateSpace(id) {
+                $0.items = [
+                    .tab(title: "Q3 Planning Doc", url: "https://docs.google.com/document/d/1"),
+                    .tab(title: "Team Wiki", url: "https://confluence.example.com/wiki"),
+                    SidebarItem(title: "Projects", url: nil, children: [
+                        .tab(title: "Roadmap", url: "https://linear.app/roadmap"),
+                        .tab(title: "Design Specs", url: "https://figma.com/file/1"),
+                    ]),
+                ]
+            }
+        }
+        prepare["sidebar-pinned"] = demo
+        jobs.append(("sidebar-pinned", NSSize(width: 300, height: 520),
+                     AnyView(SidebarView().environment(model).environment(sidebar))))
+        prepare["sidebar-furled"] = {
+            if let id = model.store.library.spaces.first?.id { model.store.updateSpace(id) { $0.pinnedCollapsed = true } }
+        }
+        jobs.append(("sidebar-furled", NSSize(width: 300, height: 520),
+                     AnyView(SidebarView().environment(model).environment(sidebar))))
         jobs.append(("settings-window", NSSize(width: 820, height: 600),
                      AnyView(SettingsView(page: .chrome).environment(model).environment(sidebar).environment(prefs).environment(shortcuts))))
         for step in SetupGuide.Step.allCases {
@@ -30,6 +55,7 @@ enum DebugSnapshots {
         let appearance = ProcessInfo.processInfo.environment["BSK_SNAPSHOT_DARK"] != nil ? NSAppearance(named: .darkAqua) : NSAppearance(named: .aqua)
         Task { @MainActor in
             for (name, size, view) in jobs {
+                prepare[name]?()
                 let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 80, y: 80), size: size),
                                  styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false

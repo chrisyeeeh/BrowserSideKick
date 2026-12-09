@@ -4,6 +4,7 @@ import SwiftUI
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @Environment(SidebarController.self) private var sidebar
+    @Namespace private var rows
 
     var body: some View {
         let space = model.currentSpace
@@ -19,18 +20,76 @@ struct SidebarView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 12)
+                    // Rows glide between Today, Pinned and Favorites when they move; titles and
+                    // favicons updating don't change the key, so they don't animate.
+                    .animation(Motion.rows, value: LayoutKey(model: model, space: space))
                 }
                 .scrollIndicators(.never)
+                .id(space.id)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
             } else {
                 ContentUnavailableView("No spaces", systemImage: "square.stack", description: Text("Add a space below."))
             }
             StatusBanner()
             SpaceSwitcher()
         }
-        .background(SpaceBackground(colorHex: space?.colorHex))
+        .animation(Motion.space, value: space?.id)
+        .environment(\.rowNamespace, rows)
+        .background(SpaceBackground(colorHex: space?.colorHex).animation(Motion.space, value: space?.colorHex))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .trailing) { ResizeHandle() }
         .padding(sidebar.mode == .docked ? 0 : 4)
+    }
+}
+
+// MARK: - Motion
+
+/// The sidebar's animation curves, in one place so the motion feels of a piece.
+enum Motion {
+    /// Rows moving, appearing or folding.
+    static let rows = Animation.spring(response: 0.32, dampingFraction: 0.86)
+    /// Switching spaces.
+    static let space = Animation.easeInOut(duration: 0.22)
+    /// Hover and press feedback.
+    static let hover = Animation.easeOut(duration: 0.12)
+    /// A row arriving or leaving on its own (no partner to morph from).
+    static let rowTransition = AnyTransition.asymmetric(
+        insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)),
+        removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+}
+
+/// What the sidebar's structure looks like; animating on this skips content-only updates.
+private struct LayoutKey: Hashable {
+    var favorites: [UUID]
+    var pinned: [UUID]
+    var collapsed: Bool
+    var today: [Int]
+
+    init(model: AppModel, space: Space) {
+        favorites = model.store.library.favorites[space.profileDir]?.allTabs.map(\.id) ?? []
+        pinned = PinnedSection.visibleRows(space, model: model).map(\.id)
+        collapsed = space.isCollapsed
+        today = model.todayTabs.map(\.id)
+    }
+}
+
+private struct RowNamespaceKey: EnvironmentKey {
+    static let defaultValue: Namespace.ID? = nil
+}
+
+extension EnvironmentValues {
+    /// Shared so a tab's row can morph between Today, Pinned and Favorites.
+    var rowNamespace: Namespace.ID? {
+        get { self[RowNamespaceKey.self] }
+        set { self[RowNamespaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Ties a view to a live Chrome tab so it morphs wherever that tab shows up next.
+    @ViewBuilder
+    func matchedTab(_ id: String, in ns: Namespace.ID?) -> some View {
+        if let ns { matchedGeometryEffect(id: id, in: ns) } else { self }
     }
 }
 
@@ -92,6 +151,30 @@ private struct TopBar: View {
                 }
                 .help(sidebar.mode == .docked ? "Hide sidebar (peek from the left edge)" : "Keep sidebar open")
                 Spacer()
+                Menu {
+                    Button("New Tab…") { model.onShowCommandBar?(true) }
+                    Menu("New Space") {
+                        ForEach(model.chromeProfiles) { p in
+                            Button("In “\(p.name)”") {
+                                let s = model.store.addSpace(name: "New Space", emoji: "✨", profileDir: p.directory)
+                                model.switchTo(space: s.id)
+                            }
+                        }
+                    }
+                    Button("Archived Spaces…") { model.showArchive() }
+                    Divider()
+                    Button(sidebar.mode == .docked ? "Hide Sidebar" : "Keep Sidebar Open") { sidebar.toggleMode() }
+                    Button("Setup Guide…") { model.showSetupGuide() }
+                    Button("Settings…") { model.showSettings() }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 22, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("BrowserSideKick menu")
             }
             .buttonStyle(.borderless)
             .font(.system(size: 13, weight: .medium))
@@ -150,6 +233,8 @@ private struct FavoritesGrid: View {
 
 private struct FavoriteTile: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.rowNamespace) private var ns
+    @State private var hovering = false
     let item: SidebarItem
     let profile: String
 
@@ -166,8 +251,13 @@ private struct FavoriteTile: View {
                 .overlay(alignment: .bottom) {
                     if live != nil && !active { Circle().fill(.secondary).frame(width: 3, height: 3).padding(.bottom, 4) }
                 }
+                .scaleEffect(hovering ? 1.04 : 1)
+                .matchedTab(live.map { "tab-\($0.1.id)" } ?? "item-\(item.id)", in: ns)
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+        .transition(Motion.rowTransition)
         .help(item.title)
         .draggable(AppModel.payload(item: item.id))
         .contextMenu { ItemMenu(item: item) }
@@ -182,12 +272,15 @@ private struct SpaceHeader: View {
     @State private var renaming = false
     @State private var name = ""
     @State private var emojiPicker = false
+    @State private var hovering = false
+    @State private var targeted = false
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Button { emojiPicker = true } label: { Text(space.emoji).font(.system(size: 14)) }
                 .buttonStyle(.plain)
+                .help("Change emoji")
                 .popover(isPresented: $emojiPicker) {
                     EmojiPicker(emoji: space.emoji) { e in model.store.updateSpace(space.id) { $0.emoji = e } }
                 }
@@ -200,25 +293,57 @@ private struct SpaceHeader: View {
                     .onExitCommand { renaming = false }
                     .onAppear { focused = true }
             } else {
-                Text(space.name)
-                    .lineLimit(1)
-                    .onTapGesture(count: 2) { startRename() }
+                Text(space.name).lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(space.isCollapsed ? 0 : 90))
+                    .opacity(hovering || space.isCollapsed ? 0.8 : 0)
+                if space.isCollapsed, !space.items.isEmpty {
+                    Text("\(space.items.allTabs.count)")
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(.quaternary, in: Capsule())
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
             }
-            Spacer()
+            Spacer(minLength: 4)
             Menu {
                 SpaceMenu(space: space, rename: startRename)
             } label: {
                 Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 22, height: 18)
+                    .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .opacity(hovering ? 1 : 0.55)
+            .help("Space options")
         }
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
-        .padding(.vertical, 6)
+        .frame(height: 30)
+        .background(hovering || targeted ? AnyShapeStyle(.quaternary.opacity(targeted ? 0.9 : 0.5)) : AnyShapeStyle(.clear),
+                    in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+        .animation(Motion.rows, value: space.isCollapsed)
+        .onTapGesture { if !renaming { toggleFurl() } }
+        .help(space.isCollapsed ? "Show saved tabs" : "Fold saved tabs away")
+        .dropDestination(for: String.self) { items, _ in
+            model.drop(items, to: .space(space.id))
+        } isTargeted: { targeted = $0 }
         .contextMenu { SpaceMenu(space: space, rename: startRename) }
+    }
+
+    private func toggleFurl() {
+        withAnimation(Motion.rows) {
+            model.store.updateSpace(space.id) { $0.pinnedCollapsed = !$0.isCollapsed }
+        }
     }
 
     private func startRename() { name = space.name; renaming = true }
@@ -236,6 +361,9 @@ struct SpaceMenu: View {
 
     var body: some View {
         if let rename { Button("Rename Space", action: rename) }
+        Button(space.isCollapsed ? "Show Saved Tabs" : "Fold Saved Tabs") {
+            withAnimation(Motion.rows) { model.store.updateSpace(space.id) { $0.pinnedCollapsed = !$0.isCollapsed } }
+        }
         Button("New Folder") { model.newFolder(in: space.id) }
         if model.titleTidyingAvailable {
             Button("Tidy All Titles") { model.tidyAllTitles(in: space.id) }
@@ -260,6 +388,8 @@ struct SpaceMenu: View {
         Divider()
         Button("Archive Space…") { model.archive(space: space.id) }
             .disabled(model.store.library.spaces.count <= 1)
+        Divider()
+        Button("Settings…") { model.showSettings() }
     }
 }
 
@@ -271,37 +401,50 @@ private struct PinnedSection: View {
     let space: Space
     @State private var targeted = false
 
-    private struct Row: Identifiable { let item: SidebarItem; let depth: Int; var id: UUID { item.id } }
+    struct Row: Identifiable { let item: SidebarItem; let depth: Int; var id: UUID { item.id } }
 
-    private func rows(_ items: [SidebarItem], depth: Int = 0) -> [Row] {
-        items.flatMap { item -> [Row] in
-            var out = [Row(item: item, depth: depth)]
-            if item.isFolder, item.isExpanded { out += rows(item.children ?? [], depth: depth + 1) }
-            return out
+    /// Rows to show. A furled space keeps only its active tab visible, like Arc.
+    static func visibleRows(_ space: Space, model: AppModel) -> [Row] {
+        func walk(_ items: [SidebarItem], _ depth: Int) -> [Row] {
+            items.flatMap { item -> [Row] in
+                var out = [Row(item: item, depth: depth)]
+                if item.isFolder, item.isExpanded { out += walk(item.children ?? [], depth + 1) }
+                return out
+            }
         }
+        guard space.isCollapsed else { return walk(space.items, 0) }
+        return space.items.allTabs
+            .filter { model.liveTab(for: $0.id, in: model.currentWindow)?.active == true }
+            .map { Row(item: $0, depth: 0) }
     }
 
     var body: some View {
-        ForEach(rows(space.items)) { row in
+        ForEach(Self.visibleRows(space, model: model)) { row in
             ItemRow(item: row.item, depth: row.depth, spaceID: space.id)
+                .transition(Motion.rowTransition)
         }
-        // Drop zone at the end of the pinned list.
-        Color.clear
-            .frame(height: space.items.isEmpty ? 30 : 8)
-            .overlay {
-                if space.items.isEmpty {
-                    Text("Drag tabs here to save them").font(.caption).foregroundStyle(.tertiary)
+        if !space.isCollapsed {
+            // Drop zone at the end of the pinned list.
+            Color.clear
+                .frame(height: space.items.isEmpty ? 30 : 8)
+                .overlay {
+                    if space.items.isEmpty {
+                        Text("Drag tabs here to save them").font(.caption).foregroundStyle(.tertiary)
+                    }
                 }
-            }
-            .background(targeted ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 4))
-            .dropDestination(for: String.self) { items, _ in
-                model.drop(items, to: .space(space.id))
-            } isTargeted: { targeted = $0 }
+                .background(targeted ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .animation(Motion.hover, value: targeted)
+                .dropDestination(for: String.self) { items, _ in
+                    model.drop(items, to: .space(space.id))
+                } isTargeted: { targeted = $0 }
+                .transition(.opacity)
+        }
     }
 }
 
 private struct ItemRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.rowNamespace) private var ns
     let item: SidebarItem
     let depth: Int
     let spaceID: UUID
@@ -320,6 +463,7 @@ private struct ItemRow: View {
                     .font(.system(size: 12))
                     .frame(width: 16)
                     .foregroundStyle(.secondary)
+                    .contentTransition(.symbolEffect(.replace))
             } else {
                 FaviconView(favicon: live?.favIconUrl.nonEmpty ?? item.faviconURL, pageURL: item.url)
                     .opacity(live == nil ? 0.75 : 1)
@@ -349,6 +493,10 @@ private struct ItemRow: View {
         .padding(.trailing, 8)
         .frame(height: 30)
         .background(rowBackground(active: active), in: RoundedRectangle(cornerRadius: 7))
+        .shadow(color: .black.opacity(active ? 0.06 : 0), radius: 1, y: 0.5)
+        .matchedTab(live.map { "tab-\($0.id)" } ?? "item-\(item.id)", in: ns)
+        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hover, value: targeted)
         .overlay(alignment: .top) {
             if targeted && !item.isFolder { Rectangle().fill(Color.accentColor).frame(height: 2) }
         }
@@ -360,7 +508,7 @@ private struct ItemRow: View {
         .onTapGesture(count: 2) { startRename() }
         .simultaneousGesture(TapGesture().onEnded {
             if item.isFolder {
-                model.store.updateItem(item.id) { $0.isExpanded.toggle() }
+                withAnimation(Motion.rows) { model.store.updateItem(item.id) { $0.isExpanded.toggle() } }
             } else {
                 model.open(itemID: item.id)
             }
@@ -413,10 +561,14 @@ struct ItemMenu: View {
             }
         }
         if item.isFolder {
-            Button(item.isExpanded ? "Collapse" : "Expand") { model.store.updateItem(item.id) { $0.isExpanded.toggle() } }
+            Button(item.isExpanded ? "Collapse" : "Expand") {
+                withAnimation(Motion.rows) { model.store.updateItem(item.id) { $0.isExpanded.toggle() } }
+            }
         }
         Divider()
-        Button(item.isFolder ? "Delete Folder" : "Remove from Sidebar", role: .destructive) { model.unpin(itemID: item.id) }
+        Button(item.isFolder ? "Delete Folder" : "Remove from Sidebar", role: .destructive) {
+            withAnimation(Motion.rows) { model.unpin(itemID: item.id) }
+        }
     }
 }
 
@@ -431,7 +583,7 @@ private struct TodaySection: View {
         HStack {
             Rectangle().fill(.quaternary).frame(height: 1)
             Button {
-                model.clearToday()
+                withAnimation(Motion.rows) { model.clearToday() }
             } label: {
                 Label("Clear", systemImage: "arrow.down")
                     .labelStyle(.titleAndIcon)
@@ -460,7 +612,7 @@ private struct TodaySection: View {
 
         VStack(spacing: 1) {
             ForEach(tabs) { tab in
-                TabRow(tab: tab)
+                TabRow(tab: tab).transition(Motion.rowTransition)
             }
         }
         .frame(minHeight: 40, alignment: .top)
@@ -473,6 +625,7 @@ private struct TodaySection: View {
 
 private struct TabRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.rowNamespace) private var ns
     let tab: LiveTab
     @State private var hovering = false
 
@@ -493,6 +646,9 @@ private struct TabRow: View {
         .frame(height: 30)
         .background(tab.active ? AnyShapeStyle(.background.opacity(0.9)) : (hovering ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear)),
                     in: RoundedRectangle(cornerRadius: 7))
+        .shadow(color: .black.opacity(tab.active ? 0.06 : 0), radius: 1, y: 0.5)
+        .matchedTab("tab-\(tab.id)", in: ns)
+        .animation(Motion.hover, value: hovering)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.activate(tab: tab) }
@@ -500,9 +656,9 @@ private struct TabRow: View {
             Label(tab.displayTitle, systemImage: "link").padding(6)
         }
         .contextMenu {
-            Button("Save to Space") { model.pin(tab: tab) }
+            Button("Save to Space") { withAnimation(Motion.rows) { model.pin(tab: tab) } }
             if let p = model.currentProfile {
-                Button("Add to Favorites") { model.pin(tab: tab, to: .favorites(p)) }
+                Button("Add to Favorites") { withAnimation(Motion.rows) { model.pin(tab: tab, to: .favorites(p)) } }
             }
             Menu("Move to Space") {
                 ForEach(model.store.library.spaces.filter { $0.id != model.currentSpace?.id }) { s in

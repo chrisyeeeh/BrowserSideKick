@@ -50,6 +50,9 @@ nonisolated struct Space: Codable, Identifiable, Hashable {
     var items: [SidebarItem] = []
     /// URLs last open in this space's windows, used to re-attach windows after Chrome restarts.
     var lastURLs: [String] = []
+    /// Saved tabs folded away under the space name (Arc's furl). Optional so older files decode.
+    var pinnedCollapsed: Bool?
+    var isCollapsed: Bool { pinnedCollapsed ?? false }
 }
 
 /// A saved tab (url != nil) or a folder (url == nil).

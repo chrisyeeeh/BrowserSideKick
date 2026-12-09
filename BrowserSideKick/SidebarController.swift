@@ -196,9 +196,9 @@ final class SidebarController {
                     lastPush = (key, b)
                     model.setBounds(b, for: key)
                 }
-                show(NSRect(x: screen.minX, y: win.minY, width: width, height: win.height), animated: animated)
+                show(NSRect(x: screen.minX, y: win.minY, width: width, height: win.height), animated: animated, slide: true)
             } else {
-                show(NSRect(x: win.minX - width, y: win.minY, width: width, height: win.height), animated: animated)
+                show(NSRect(x: win.minX - width, y: win.minY, width: width, height: win.height), animated: animated, slide: true)
             }
         case (.docked, _), (.hidden, true):
             // Overlay inside the window's left edge (peek, or a full-screen window).
@@ -210,12 +210,14 @@ final class SidebarController {
 
     private func show(_ frame: NSRect, animated: Bool, slide: Bool = false) {
         if animated && slide && !panel.isVisible {
-            panel.setFrame(frame.offsetBy(dx: -frame.width * 0.4, dy: 0), display: false)
+            panel.setFrame(frame.offsetBy(dx: -frame.width * 0.35, dy: 0), display: false)
             panel.alphaValue = 0
             panel.orderFront(nil)
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.16
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                // Quick start, long soft landing (ease-out quint).
+                ctx.duration = 0.24
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                ctx.allowsImplicitAnimation = true
                 panel.animator().setFrame(frame, display: true)
                 panel.animator().alphaValue = 1
             }
@@ -230,8 +232,9 @@ final class SidebarController {
         guard p.isVisible else { return }
         if animated, let slideTo {
             NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = 0.14
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                // Gentle start, quick exit (ease-in cubic).
+                ctx.duration = 0.17
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0, 0.67, 0)
                 p.animator().setFrame(slideTo.offsetBy(dx: slideTo.width * 0.6, dy: 0), display: true)
                 p.animator().alphaValue = 0
             }, completionHandler: {
