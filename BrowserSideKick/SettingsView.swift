@@ -6,6 +6,7 @@ struct SettingsView: View {
             Tab("General", systemImage: "gearshape") { GeneralSettings() }
             Tab("Chrome", systemImage: "puzzlepiece.extension") { ChromeSettings() }
             Tab("Spaces", systemImage: "square.stack") { SpacesSettings() }
+            Tab("Import & Export", systemImage: "arrow.up.arrow.down") { DataSettings() }
         }
         .frame(width: 620, height: 460)
     }
