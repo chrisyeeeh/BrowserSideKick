@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BrowserSideKick Companion",
   "description": "Connects Chrome to the BrowserSideKick sidebar app on your Mac.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtg4yL5WK/Qjm/9pyrcXSpCXjd9AiO8YbI4vfrgRyhzHXW8vKLtVF7FJzN0iDJC0NZasgVBczv3lnLV7rtEyDRGWJa/hEUXSX4OUrsMj7Cjk0K144bOBKd9YAvo27Te9fDV+RWpSp/znqwx6kdw0Mipmqo/BNYiAGuKk1j0cRU1GWTxp0fry78u/gZuq7KRKs/O8AZn9UZ7RzlBEf2+M4A2IRwcVuMC7QFiC653tQ+cOEw2GqgkQAjQLosb9oOhYPa5kgHjwwR4dLyeSEnlWly116Iy3XemF6Q3iyQG+X0b5LoGUGKLm+QsiULj59zO6/DQ8vr6csialvy/m1dnTmHwIDAQAB",
   "minimum_chrome_version": "116",
   "icons": { "128": "icon128.png" },

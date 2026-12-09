@@ -70,8 +70,48 @@ enum Chrome {
     }
 
     /// Opens chrome://extensions in a profile, where the companion extension is loaded.
-    static func openExtensionsPage(profile: String) {
-        open(profile: profile, url: "chrome://extensions")
+    ///
+    /// Chrome ignores chrome:// URLs passed on the command line, so we open a marked blank tab in
+    /// the profile, then point that exact tab at chrome://extensions over Apple Events. Returns
+    /// false if that wasn't possible (Automation permission refused, or Chrome too slow); the
+    /// caller then asks the user to paste the address, which is put on the clipboard.
+    @discardableResult
+    static func openExtensionsPage(profile: String) async -> Bool {
+        let marker = "about:blank#bsk-\(UUID().uuidString.prefix(8))"
+        open(profile: profile, url: marker)
+        let source = """
+        tell application "Google Chrome"
+            repeat with w in windows
+                repeat with t in tabs of w
+                    if URL of t is "\(marker)" then
+                        set URL of t to "chrome://extensions/"
+                        set index of w to 1
+                        activate
+                        return "ok"
+                    end if
+                end repeat
+            end repeat
+        end tell
+        return "wait"
+        """
+        for _ in 0..<24 {
+            try? await Task.sleep(for: .milliseconds(250))
+            let (result, code) = await runAppleScript(source)
+            if result == "ok" { return true }
+            if code == -1743 || code == -1744 { break } // Automation not allowed
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("chrome://extensions", forType: .string)
+        return false
+    }
+
+    /// Runs off the main thread: the first run may wait on the Automation permission prompt.
+    private static func runAppleScript(_ source: String) async -> (String?, Int?) {
+        await Task.detached {
+            var error: NSDictionary?
+            let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+            return (result?.stringValue, error?[NSAppleScript.errorNumber] as? Int)
+        }.value
     }
 
     static func activate() {

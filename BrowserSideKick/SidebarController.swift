@@ -61,7 +61,18 @@ final class SidebarController {
     @ObservationIgnored private let edgePanel = FloatingPanel()
     @ObservationIgnored private var peekTimer: Timer?
     @ObservationIgnored private var outsideTicks = 0
-    @ObservationIgnored private var lastPush: (WindowKey, LiveBounds)?
+    /// Bounds we last asked each window to take, so we don't resend them on every snapshot.
+    @ObservationIgnored private var lastPush: [WindowKey: LiveBounds] = [:]
+    /// Windows we narrowed to make room, so hiding the sidebar can give the width back.
+    @ObservationIgnored private var pushed: Set<WindowKey> = []
+    /// Read-only sidebars beside the other visible Chrome windows.
+    @ObservationIgnored private var secondary: [WindowKey: FloatingPanel] = [:]
+    @ObservationIgnored private var makeSecondary: ((WindowKey) -> NSView)?
+
+    /// Also show a sidebar beside every other visible Chrome window (docked mode only).
+    var showOnAllWindows = UserDefaults.standard.object(forKey: "sidebarAllWindows") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showOnAllWindows, forKey: "sidebarAllWindows"); layout() }
+    }
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init(model: AppModel) {
@@ -71,10 +82,15 @@ final class SidebarController {
         width = w > 0 ? CGFloat(w) : 260
     }
 
-    func install<Content: View>(content: Content) {
+    func install<Content: View, Other: View>(content: Content, secondary: @escaping (WindowKey) -> Other) {
         let host = NSHostingView(rootView: content)
         host.sizingOptions = []
         panel.contentView = host
+        makeSecondary = { key in
+            let v = NSHostingView(rootView: secondary(key))
+            v.sizingOptions = []
+            return v
+        }
 
         let edge = EdgeTrackingView()
         edge.wantsLayer = true
@@ -104,14 +120,21 @@ final class SidebarController {
         isPeeking = false
         stopPeekTimer()
         // Give Chrome its width back when hiding; take it again when docking (layout() pushes).
-        if mode == .hidden, let key = model.currentWindow, let live = model.liveWindow(key), live.state == "normal",
-           let screen = screenFrame(for: live.bounds), CGFloat(live.bounds.left) - width >= screen.minX - 2 {
-            var b = live.bounds
-            b.left -= Int(width)
-            b.width += Int(width)
-            model.setBounds(b, for: key)
+        if mode == .hidden {
+            var keys = pushed
+            if let key = model.currentWindow { keys.insert(key) }
+            for key in keys {
+                guard let live = model.liveWindow(key), live.state == "normal",
+                      let screen = screenFrame(for: live.bounds), CGFloat(live.bounds.left) - width >= screen.minX - 2 else { continue }
+                var b = live.bounds
+                b.left -= Int(width)
+                b.width += Int(width)
+                model.setBounds(b, for: key)
+            }
+            pushed.removeAll()
+            lastPush.removeAll()
         }
-        layout()
+        layout(animated: true)
     }
 
     // MARK: Peek
@@ -169,6 +192,7 @@ final class SidebarController {
         let chromeFront = Chrome.isFrontmost || panel.isKeyWindow || ProcessInfo.processInfo.environment["BSK_ALWAYS_SHOW"] != nil
         guard chromeFront, let key = model.currentWindow, let live = model.liveWindow(key), live.state != "minimized" else {
             hide(panel); hide(edgePanel)
+            layoutSecondary(current: nil, primary: nil)
             if isPeeking { isPeeking = false; stopPeekTimer() }
             return
         }
@@ -183,72 +207,218 @@ final class SidebarController {
             hide(edgePanel)
         }
 
+        var primary: NSRect?
         switch (mode, isPeeking) {
         case (.docked, _) where !fullscreen:
-            // Sit just left of the window; push the window right if it covers the sidebar's spot.
-            if let screen = screenFrame(for: live.bounds), win.minX - width < screen.minX - 1 {
-                let target = screen.minX + width
-                var b = live.bounds
-                let shift = Int(target - win.minX)
-                b.left += shift
-                b.width = max(400, b.width - shift)
-                if lastPush?.0 != key || lastPush?.1 != b {
-                    lastPush = (key, b)
-                    model.setBounds(b, for: key)
-                }
-                show(NSRect(x: screen.minX, y: win.minY, width: width, height: win.height), animated: animated, slide: true)
-            } else {
-                show(NSRect(x: win.minX - width, y: win.minY, width: width, height: win.height), animated: animated, slide: true)
-            }
+            // Sit just left of the window; push the window right if the sidebar's spot is taken.
+            let frame = dockedFrame(key: key, live: live, others: visibleWindows())
+            primary = frame
+            show(frame, animated: animated, slide: true)
         case (.docked, _), (.hidden, true):
             // Overlay inside the window's left edge (peek, or a full-screen window).
-            show(NSRect(x: win.minX, y: win.minY, width: width, height: win.height), animated: animated, slide: mode == .hidden)
+            let frame = NSRect(x: win.minX, y: win.minY, width: width, height: win.height)
+            primary = frame
+            show(frame, animated: animated, slide: mode == .hidden)
         case (.hidden, false):
-            hide(panel, animated: animated, slideTo: NSRect(x: win.minX - width, y: win.minY, width: width, height: win.height))
+            hide(panel, animated: animated)
         }
+        layoutSecondary(current: mode == .docked && !fullscreen ? key : nil, primary: primary)
+    }
+
+    /// Normal Chrome windows across profiles, in Cocoa coordinates.
+    private func visibleWindows() -> [(key: WindowKey, live: LiveWindow, rect: NSRect)] {
+        model.bridge.profiles.flatMap { profile, lp in
+            lp.windows.filter { $0.state == "normal" || $0.state == "maximized" }
+                .map { (WindowKey(profile: profile, windowId: $0.id), $0, cocoaRect($0.bounds)) }
+        }
+    }
+
+    /// The leftmost x a docked sidebar beside `win` may use: the screen edge, or the right edge of
+    /// a Chrome window tiled directly to its left (side-by-side windows each keep their sidebar).
+    private func leftLimit(for key: WindowKey, win: NSRect, others: [(key: WindowKey, live: LiveWindow, rect: NSRect)]) -> CGFloat {
+        var limit = screenFrame(forCocoa: win)?.minX ?? win.minX - width
+        for o in others where o.key != key {
+            let overlap = min(o.rect.maxY, win.maxY) - max(o.rect.minY, win.minY)
+            guard overlap > win.height * 0.5 else { continue }
+            if o.rect.maxX <= win.minX + 2, o.rect.maxX > win.minX - width - 2 { limit = max(limit, o.rect.maxX) }
+        }
+        return limit
+    }
+
+    /// Where a window's docked sidebar goes, narrowing the window when the slot is taken.
+    private func dockedFrame(key: WindowKey, live: LiveWindow, others: [(key: WindowKey, live: LiveWindow, rect: NSRect)], push: Bool = true) -> NSRect {
+        let win = cocoaRect(live.bounds)
+        let limit = leftLimit(for: key, win: win, others: others)
+        guard win.minX - width < limit - 1 else {
+            return NSRect(x: win.minX - width, y: win.minY, width: width, height: win.height)
+        }
+        if push {
+            var b = live.bounds
+            let shift = Int((limit + width - win.minX).rounded(.up))
+            b.left += shift
+            b.width = max(400, b.width - shift)
+            if lastPush[key] != b {
+                lastPush[key] = b
+                pushed.insert(key)
+                model.setBounds(b, for: key)
+            }
+        }
+        return NSRect(x: limit, y: win.minY, width: width, height: win.height)
+    }
+
+    /// A sidebar beside each other visible Chrome window. They show that window's space and tabs;
+    /// clicking one brings its window forward, where the sidebar becomes the live one.
+    private func layoutSecondary(current: WindowKey?, primary: NSRect?) {
+        guard let current, showOnAllWindows, let makeSecondary else {
+            secondary.values.forEach { $0.orderOut(nil) }
+            return
+        }
+        let windows = visibleWindows()
+        let stack = onScreenWindows()
+        var taken: [NSRect] = primary.map { [$0] } ?? []
+        var shown = Set<WindowKey>()
+
+        for w in windows where w.key != current {
+            // Only windows actually on screen (not on another Space), front to back.
+            guard let z = stack.firstIndex(where: { $0.isChrome && $0.rect.isClose(to: w.rect) }) else { continue }
+            let frame = dockedFrame(key: w.key, live: w.live, others: windows, push: false)
+            let probe = frame.insetBy(dx: 2, dy: 2)
+            // Never cover another Chrome window, anything in front of this one, or another sidebar.
+            let blocked = windows.contains { $0.key != w.key && $0.rect.intersects(probe) }
+                || stack[..<z].contains { $0.rect.intersects(probe) }
+                || taken.contains { $0.intersects(probe) }
+            guard !blocked else { continue }
+            _ = dockedFrame(key: w.key, live: w.live, others: windows)   // make room if needed
+            taken.append(frame)
+            shown.insert(w.key)
+            let p = secondary[w.key] ?? {
+                let p = FloatingPanel()
+                p.contentView = makeSecondary(w.key)
+                secondary[w.key] = p
+                return p
+            }()
+            if p.frame != frame { p.setFrame(frame, display: true) }
+            if !p.isVisible {
+                p.alphaValue = 0
+                p.orderFront(nil)
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.2
+                    p.animator().alphaValue = 1
+                }
+            }
+        }
+        for (k, p) in secondary where !shown.contains(k) {
+            p.orderOut(nil)
+            // Drop panels for windows that closed.
+            if !windows.contains(where: { $0.key == k }) { secondary[k] = nil }
+        }
+    }
+
+    /// Other apps' (and Chrome's) on-screen windows, front to back, in Cocoa coordinates.
+    private func onScreenWindows() -> [(rect: NSRect, isChrome: Bool)] {
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        return info.compactMap { w in
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  (w[kCGWindowOwnerPID as String] as? Int32) != me,
+                  let dict = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: dict), r.width > 80, r.height > 80 else { return nil }
+            let rect = NSRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+            return (rect, (w[kCGWindowOwnerName as String] as? String) == "Google Chrome")
+        }
+    }
+
+    private func screenFrame(forCocoa r: NSRect) -> NSRect? {
+        NSScreen.screens.max { $0.frame.intersection(r).area < $1.frame.intersection(r).area }?.visibleFrame
+    }
+
+    // MARK: Show and hide
+
+    /// Set while the panel slides, so layout passes triggered by Chrome's own window updates
+    /// mid-slide retarget the motion instead of cutting it short.
+    @ObservationIgnored private var sliding: Slide?
+    private enum Slide { case showing(NSRect), hiding }
+
+    private enum Curve {
+        /// Fast start, long soft landing (ease-out expo).
+        static let show = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
+        /// Gentle start, accelerating exit.
+        static let hide = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.7, 0.2)
+        static let retarget = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
     }
 
     private func show(_ frame: NSRect, animated: Bool, slide: Bool = false) {
-        if animated && slide && !panel.isVisible {
-            panel.setFrame(frame.offsetBy(dx: -frame.width * 0.35, dy: 0), display: false)
-            panel.alphaValue = 0
-            panel.orderFront(nil)
-            NSAnimationContext.runAnimationGroup { ctx in
-                // Quick start, long soft landing (ease-out quint).
-                ctx.duration = 0.24
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
-                ctx.allowsImplicitAnimation = true
+        let hidden = !panel.isVisible || panel.alphaValue < 0.99
+        if animated && slide && (hidden || isHiding) {
+            sliding = .showing(frame)
+            if !panel.isVisible {
+                panel.setFrame(frame.offsetBy(dx: -frame.width * 0.45, dy: 0), display: false)
+                panel.alphaValue = 0
+                panel.orderFront(nil)
+            }
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.34
+                ctx.timingFunction = Curve.show
                 panel.animator().setFrame(frame, display: true)
                 panel.animator().alphaValue = 1
-            }
-        } else {
-            if panel.frame != frame { panel.setFrame(frame, display: true) }
-            panel.alphaValue = 1
-            if !panel.isVisible { panel.orderFront(nil) }
+            }, completionHandler: {
+                MainActor.assumeIsolated { if case .showing = self.sliding { self.sliding = nil } }
+            })
+            return
         }
+        if case .showing(let target) = sliding {
+            // Still sliding in: glide to the new spot rather than jumping.
+            if target != frame {
+                sliding = .showing(frame)
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.2
+                    ctx.timingFunction = Curve.retarget
+                    panel.animator().setFrame(frame, display: true)
+                }
+            }
+            return
+        }
+        if isHiding { return }
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        panel.alphaValue = 1
+        if !panel.isVisible { panel.orderFront(nil) }
     }
+
+    private var isHiding: Bool { if case .hiding = sliding { return true } else { return false } }
 
     private func hide(_ p: NSPanel, animated: Bool = false, slideTo: NSRect? = nil) {
         guard p.isVisible else { return }
-        if animated, let slideTo {
-            NSAnimationContext.runAnimationGroup({ ctx in
-                // Gentle start, quick exit (ease-in cubic).
-                ctx.duration = 0.17
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0, 0.67, 0)
-                p.animator().setFrame(slideTo.offsetBy(dx: slideTo.width * 0.6, dy: 0), display: true)
-                p.animator().alphaValue = 0
-            }, completionHandler: {
-                MainActor.assumeIsolated {
-                    if !self.isVisible { p.orderOut(nil) }
-                    p.alphaValue = 1
-                }
-            })
-        } else {
+        guard p === panel else { p.orderOut(nil); return }
+        if isHiding { return }
+        guard animated else {
+            sliding = nil
             p.orderOut(nil)
+            p.alphaValue = 1
+            return
         }
+        sliding = .hiding
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.26
+            ctx.timingFunction = Curve.hide
+            p.animator().setFrame(p.frame.offsetBy(dx: -p.frame.width * 0.45, dy: 0), display: true)
+            p.animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated {
+                guard self.isHiding else { return }   // a show took over mid-slide
+                self.sliding = nil
+                if !self.isVisible { p.orderOut(nil) }
+                p.alphaValue = 1
+            }
+        })
     }
 }
 
 private extension NSRect {
     var area: CGFloat { isNull ? 0 : width * height }
+    func isClose(to o: NSRect, tolerance: CGFloat = 4) -> Bool {
+        abs(minX - o.minX) <= tolerance && abs(minY - o.minY) <= tolerance
+            && abs(width - o.width) <= tolerance && abs(height - o.height) <= tolerance
+    }
 }

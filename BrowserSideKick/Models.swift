@@ -46,6 +46,11 @@ nonisolated struct Space: Codable, Identifiable, Hashable {
     /// Chrome profile directory name, e.g. "Default" or "Profile 1".
     var profileDir: String
     var colorHex: String?
+    /// Dark Mode color when the user picked one; otherwise the palette's dark partner is used.
+    var colorHexDark: String?
+    var customDark: Bool?
+    /// How strongly the color washes the sidebar (1 = default).
+    var colorStrength: Double?
     /// Saved (pinned) tabs and folders, in sidebar order.
     var items: [SidebarItem] = []
     /// URLs last open in this space's windows, used to re-attach windows after Chrome restarts.

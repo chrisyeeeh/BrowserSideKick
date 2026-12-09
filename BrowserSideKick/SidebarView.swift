@@ -4,10 +4,12 @@ import SwiftUI
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @Environment(SidebarController.self) private var sidebar
+    @Environment(\.sidebarWindow) private var fixedWindow
     @Namespace private var rows
 
     var body: some View {
-        let space = model.currentSpace
+        let key = model.sidebarKey(fixedWindow)
+        let space = model.space(for: fixedWindow)
         VStack(spacing: 0) {
             TopBar()
             if let space {
@@ -22,7 +24,7 @@ struct SidebarView: View {
                     .padding(.bottom, 12)
                     // Rows glide between Today, Pinned and Favorites when they move; titles and
                     // favicons updating don't change the key, so they don't animate.
-                    .animation(Motion.rows, value: LayoutKey(model: model, space: space))
+                    .animation(Motion.rows, value: LayoutKey(model: model, space: space, window: key))
                 }
                 .scrollIndicators(.never)
                 .id(space.id)
@@ -35,10 +37,27 @@ struct SidebarView: View {
         }
         .animation(Motion.space, value: space?.id)
         .environment(\.rowNamespace, rows)
-        .background(SpaceBackground(colorHex: space?.colorHex).animation(Motion.space, value: space?.colorHex))
+        .background(SpaceBackground(space: space).animation(Motion.space, value: space?.colorHex))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .trailing) { ResizeHandle() }
         .padding(sidebar.mode == .docked ? 0 : 4)
+    }
+}
+
+/// The sidebar beside a Chrome window that isn't focused: the same view for that window, where a
+/// click brings the window forward (and its sidebar becomes the live one).
+struct InactiveSidebar: View {
+    @Environment(AppModel.self) private var model
+    let key: WindowKey
+
+    var body: some View {
+        SidebarView()
+            .environment(\.sidebarWindow, key)
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.focus(window: key) }
+            }
     }
 }
 
@@ -65,12 +84,16 @@ private struct LayoutKey: Hashable {
     var collapsed: Bool
     var today: [Int]
 
-    init(model: AppModel, space: Space) {
+    init(model: AppModel, space: Space, window: WindowKey?) {
         favorites = model.store.library.favorites[space.profileDir]?.allTabs.map(\.id) ?? []
-        pinned = PinnedSection.visibleRows(space, model: model).map(\.id)
+        pinned = PinnedSection.visibleRows(space, model: model, window: window).map(\.id)
         collapsed = space.isCollapsed
-        today = model.todayTabs.map(\.id)
+        today = model.todayTabs(in: window).map(\.id)
     }
+}
+
+private struct SidebarWindowKey: EnvironmentKey {
+    static let defaultValue: WindowKey? = nil
 }
 
 private struct RowNamespaceKey: EnvironmentKey {
@@ -78,11 +101,22 @@ private struct RowNamespaceKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    /// The Chrome window a sidebar belongs to; nil follows the focused window.
+    var sidebarWindow: WindowKey? {
+        get { self[SidebarWindowKey.self] }
+        set { self[SidebarWindowKey.self] = newValue }
+    }
+
     /// Shared so a tab's row can morph between Today, Pinned and Favorites.
     var rowNamespace: Namespace.ID? {
         get { self[RowNamespaceKey.self] }
         set { self[RowNamespaceKey.self] = newValue }
     }
+}
+
+extension AppModel {
+    /// The window a sidebar shows: its own, or the focused one.
+    func sidebarKey(_ fixed: WindowKey?) -> WindowKey? { fixed ?? currentWindow }
 }
 
 extension View {
@@ -106,17 +140,6 @@ struct VisualEffect: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-private struct SpaceBackground: View {
-    let colorHex: String?
-    var body: some View {
-        ZStack {
-            VisualEffect()
-            if let c = colorHex.flatMap(Color.init(hex:)) {
-                LinearGradient(colors: [c.opacity(0.35), c.opacity(0.15)], startPoint: .top, endPoint: .bottom)
-            }
-        }
-    }
-}
 
 private struct ResizeHandle: View {
     @Environment(SidebarController.self) private var sidebar
@@ -139,6 +162,7 @@ private struct ResizeHandle: View {
 
 private struct TopBar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.sidebarWindow) private var fixedWindow
     @Environment(SidebarController.self) private var sidebar
 
     var body: some View {
@@ -202,7 +226,7 @@ private struct TopBar: View {
     }
 
     private var currentHost: String {
-        guard let tab = model.currentLiveWindow?.activeTab else { return "Search or enter URL" }
+        guard let key = model.sidebarKey(fixedWindow), let tab = model.liveWindow(key)?.activeTab else { return "Search or enter URL" }
         if let u = URL(string: tab.url), u.scheme?.hasPrefix("http") == true { return u.shortHost + u.path() }
         return tab.displayTitle
     }
@@ -234,13 +258,14 @@ private struct FavoritesGrid: View {
 private struct FavoriteTile: View {
     @Environment(AppModel.self) private var model
     @Environment(\.rowNamespace) private var ns
+    @Environment(\.sidebarWindow) private var fixedWindow
     @State private var hovering = false
     let item: SidebarItem
     let profile: String
 
     var body: some View {
         let live = model.liveFavoriteTab(item.id, profile: profile)
-        let active = live.map { $0.0 == model.currentWindow && $0.1.active } ?? false
+        let active = live.map { $0.0 == model.sidebarKey(fixedWindow) && $0.1.active } ?? false
         Button {
             model.open(itemID: item.id)
         } label: {
@@ -268,7 +293,9 @@ private struct FavoriteTile: View {
 
 private struct SpaceHeader: View {
     @Environment(AppModel.self) private var model
+    @Environment(SidebarController.self) private var sidebar
     let space: Space
+    @State private var customizing = false
     @State private var renaming = false
     @State private var name = ""
     @State private var emojiPicker = false
@@ -309,7 +336,7 @@ private struct SpaceHeader: View {
             }
             Spacer(minLength: 4)
             Menu {
-                SpaceMenu(space: space, rename: startRename)
+                SpaceMenu(space: space, rename: startRename, customize: { customizing = true })
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13, weight: .semibold))
@@ -321,6 +348,10 @@ private struct SpaceHeader: View {
             .fixedSize()
             .opacity(hovering ? 1 : 0.55)
             .help("Space options")
+            .popover(isPresented: $customizing, arrowEdge: .trailing) {
+                SpaceThemePicker(spaceID: space.id, sidebar: sidebar)
+            }
+            .onChange(of: customizing) { _, open in model.isInteracting = open }
         }
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.secondary)
@@ -337,7 +368,7 @@ private struct SpaceHeader: View {
         .dropDestination(for: String.self) { items, _ in
             model.drop(items, to: .space(space.id))
         } isTargeted: { targeted = $0 }
-        .contextMenu { SpaceMenu(space: space, rename: startRename) }
+        .contextMenu { SpaceMenu(space: space, rename: startRename, customize: { customizing = true }) }
     }
 
     private func toggleFurl() {
@@ -358,6 +389,7 @@ struct SpaceMenu: View {
     @Environment(AppModel.self) private var model
     let space: Space
     var rename: (() -> Void)?
+    var customize: (() -> Void)?
 
     var body: some View {
         if let rename { Button("Rename Space", action: rename) }
@@ -368,12 +400,7 @@ struct SpaceMenu: View {
         if model.titleTidyingAvailable {
             Button("Tidy All Titles") { model.tidyAllTitles(in: space.id) }
         }
-        Menu("Color") {
-            Button("None") { model.store.updateSpace(space.id) { $0.colorHex = nil } }
-            ForEach(Color.spacePalette, id: \.self) { hex in
-                Button(Color.paletteName(hex)) { model.store.updateSpace(space.id) { $0.colorHex = hex } }
-            }
-        }
+        if let customize { Button("Customize Space…", action: customize) }
         Menu("Chrome Profile: \(model.profileName(space.profileDir))") {
             ForEach(model.linkableProfiles) { p in
                 Toggle(isOn: Binding(get: { space.profileDir == p.directory },
@@ -398,13 +425,14 @@ struct SpaceMenu: View {
 /// The space's saved tree, flattened to visible rows so the lazy stack only builds what's on screen.
 private struct PinnedSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.sidebarWindow) private var fixedWindow
     let space: Space
     @State private var targeted = false
 
     struct Row: Identifiable { let item: SidebarItem; let depth: Int; var id: UUID { item.id } }
 
     /// Rows to show. A furled space keeps only its active tab visible, like Arc.
-    static func visibleRows(_ space: Space, model: AppModel) -> [Row] {
+    static func visibleRows(_ space: Space, model: AppModel, window: WindowKey?) -> [Row] {
         func walk(_ items: [SidebarItem], _ depth: Int) -> [Row] {
             items.flatMap { item -> [Row] in
                 var out = [Row(item: item, depth: depth)]
@@ -414,12 +442,12 @@ private struct PinnedSection: View {
         }
         guard space.isCollapsed else { return walk(space.items, 0) }
         return space.items.allTabs
-            .filter { model.liveTab(for: $0.id, in: model.currentWindow)?.active == true }
+            .filter { model.liveTab(for: $0.id, in: model.sidebarKey(window))?.active == true }
             .map { Row(item: $0, depth: 0) }
     }
 
     var body: some View {
-        ForEach(Self.visibleRows(space, model: model)) { row in
+        ForEach(Self.visibleRows(space, model: model, window: fixedWindow)) { row in
             ItemRow(item: row.item, depth: row.depth, spaceID: space.id)
                 .transition(Motion.rowTransition)
         }
@@ -445,6 +473,7 @@ private struct PinnedSection: View {
 private struct ItemRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.rowNamespace) private var ns
+    @Environment(\.sidebarWindow) private var fixedWindow
     let item: SidebarItem
     let depth: Int
     let spaceID: UUID
@@ -455,7 +484,7 @@ private struct ItemRow: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let live = item.isFolder ? nil : model.liveTab(for: item.id, in: model.currentWindow)
+        let live = item.isFolder ? nil : model.liveTab(for: item.id, in: model.sidebarKey(fixedWindow))
         let active = live?.active == true
         HStack(spacing: 8) {
             if item.isFolder {
@@ -576,10 +605,11 @@ struct ItemMenu: View {
 
 private struct TodaySection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.sidebarWindow) private var fixedWindow
     @State private var targeted = false
 
     var body: some View {
-        let tabs = model.todayTabs
+        let tabs = model.todayTabs(in: fixedWindow)
         HStack {
             Rectangle().fill(.quaternary).frame(height: 1)
             Button {
@@ -705,6 +735,7 @@ private struct StatusBanner: View {
 
 private struct SpaceSwitcher: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.sidebarWindow) private var fixedWindow
     @State private var hoverID: UUID?
 
     var body: some View {
@@ -712,7 +743,7 @@ private struct SpaceSwitcher: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
                     ForEach(model.store.library.spaces) { space in
-                        let current = space.id == model.currentSpace?.id
+                        let current = space.id == model.space(for: fixedWindow)?.id
                         Button {
                             model.switchTo(space: space.id)
                         } label: {
@@ -809,12 +840,5 @@ extension Color {
         if s.hasPrefix("#") { s.removeFirst() }
         guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
-    }
-
-    static let spacePalette = ["#E5484D", "#F76B15", "#FFC53D", "#46A758", "#12A594", "#0090FF", "#6E56CF", "#D6409F", "#8D8D8D"]
-
-    static func paletteName(_ hex: String) -> String {
-        ["#E5484D": "Red", "#F76B15": "Orange", "#FFC53D": "Yellow", "#46A758": "Green", "#12A594": "Teal",
-         "#0090FF": "Blue", "#6E56CF": "Purple", "#D6409F": "Pink", "#8D8D8D": "Gray"][hex] ?? hex
     }
 }

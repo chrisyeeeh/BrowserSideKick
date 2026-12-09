@@ -41,12 +41,41 @@ private struct MenuContent: View {
                 .menuShortcut(shortcuts?.combo(.previousSpace))
         }
         Button("Archived Spaces…") { delegate.showArchive() }
+        let windows = model.openWindows
+        if !windows.isEmpty {
+            Divider()
+            Section("Chrome Windows") {
+                ForEach(windows) { w in
+                    Toggle(isOn: Binding(get: { w.isCurrent }, set: { _ in model.focus(window: w.key) })) {
+                        Text("\(w.space.map { "\($0.emoji)  " } ?? "")\(w.title)")
+                        Text(windowSubtitle(w))
+                    }
+                }
+            }
+        }
         Divider()
         Button("Setup Guide…") { delegate.showSetupGuide() }
         Button("Settings…") { delegate.showSettings() }.keyboardShortcut(",")
         Divider()
         Button("Quit BrowserSideKick") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
+}
+
+func windowSubtitle(_ w: AppModel.WindowEntry) -> String {
+    let tabs = w.tabCount == 1 ? "1 tab" : "\(w.tabCount) tabs"
+    return [w.space?.name, tabs].compactMap { $0 }.joined(separator: " · ")
+}
+
+/// An NSMenuItem that runs a closure.
+private final class ActionMenuItem: NSMenuItem {
+    private let handler: () -> Void
+    init(_ title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+    }
+    required init(coder: NSCoder) { fatalError() }
+    @objc private func run() { handler() }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -60,7 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         prefs.applyDockPolicy()
         model.start()
-        sidebar.install(content: SidebarView().environment(model).environment(sidebar))
+        sidebar.install(content: SidebarView().environment(model).environment(sidebar)) { [model, sidebar] key in
+            InactiveSidebar(key: key).environment(model).environment(sidebar)
+        }
         model.onShowArchive = { [weak self] in self?.showArchive() }
         model.onShowSettings = { [weak self] in self?.showSettings() }
         model.onShowSetupGuide = { [weak self] in self?.showSetupGuide() }
@@ -86,6 +117,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { prefs.onboardingDone ? showSettings() : showSetupGuide() }
         return true
+    }
+
+    /// Right-clicking the Dock icon lists Chrome's windows by space, like Chrome's own Dock menu.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        let windows = model.openWindows
+        if windows.isEmpty {
+            let empty = NSMenuItem(title: "No Chrome windows", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        }
+        var lastSpace: UUID??
+        for w in windows {
+            if lastSpace != nil, lastSpace! != w.space?.id { menu.addItem(.separator()) }
+            if lastSpace == nil || lastSpace! != w.space?.id {
+                menu.addItem(.sectionHeader(title: w.space.map { "\($0.emoji)  \($0.name)" } ?? "Other"))
+            }
+            lastSpace = .some(w.space?.id)
+            let item = ActionMenuItem(w.title) { [weak self] in self?.model.focus(window: w.key) }
+            item.subtitle = w.tabCount == 1 ? "1 tab" : "\(w.tabCount) tabs"
+            item.state = w.isCurrent ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(ActionMenuItem("Command Bar") { [weak self] in self?.commandBar.open(newTab: true) })
+        menu.addItem(ActionMenuItem("Settings…") { [weak self] in self?.showSettings() })
+        return menu
     }
 
     // Switching spaces from the menu: bring Chrome forward first so the sidebar follows.

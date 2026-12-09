@@ -45,6 +45,22 @@ enum DebugSnapshots {
         }
         jobs.append(("sidebar-furled", NSSize(width: 300, height: 520),
                      AnyView(SidebarView().environment(model).environment(sidebar))))
+        prepare["theme-picker"] = {
+            if let id = model.store.library.spaces.first?.id {
+                model.store.updateSpace(id) { $0.pinnedCollapsed = false; $0.colorHex = ThemeSwatch.palette[1].light; $0.colorHexDark = nil; $0.customDark = nil }
+            }
+        }
+        jobs.append(("theme-picker", NSSize(width: 300, height: 330),
+                     AnyView(SpaceThemePicker(spaceID: model.store.library.spaces.first?.id ?? UUID(), sidebar: sidebar).environment(model))))
+        jobs.append(("sidebar-themed", NSSize(width: 300, height: 520),
+                     AnyView(SidebarView().environment(model).environment(sidebar))))
+        prepare["theme-picker-dark"] = {
+            if let id = model.store.library.spaces.first?.id {
+                model.store.updateSpace(id) { $0.customDark = true; $0.colorHexDark = ThemeSwatch.palette[4].dark }
+            }
+        }
+        jobs.append(("theme-picker-dark", NSSize(width: 300, height: 400),
+                     AnyView(SpaceThemePicker(spaceID: model.store.library.spaces.first?.id ?? UUID(), sidebar: sidebar).environment(model))))
         jobs.append(("settings-window", NSSize(width: 820, height: 600),
                      AnyView(SettingsView(page: .chrome).environment(model).environment(sidebar).environment(prefs).environment(shortcuts))))
         for step in SetupGuide.Step.allCases {

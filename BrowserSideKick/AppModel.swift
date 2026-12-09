@@ -124,6 +124,18 @@ final class AppModel {
 
     var currentProfile: String? { currentWindow?.profile ?? currentSpace?.profileDir }
 
+    /// The space a given window shows (the current space when `key` is nil).
+    func space(for key: WindowKey?) -> Space? {
+        guard let key, key != currentWindow else { return currentSpace }
+        return windowSpaces[key].flatMap { store.space($0) }
+    }
+
+    /// A window's unsaved tabs.
+    func todayTabs(in key: WindowKey?) -> [LiveTab] {
+        guard let key = key ?? currentWindow, let live = liveWindow(key) else { return [] }
+        return live.tabs.filter { tabItems[TabKey(profile: key.profile, tabId: $0.id)] == nil }
+    }
+
     /// The live tab bound to `itemID` in `window`, if open.
     func liveTab(for itemID: UUID, in window: WindowKey?) -> LiveTab? {
         guard let window, let w = liveWindow(window) else { return nil }
@@ -505,6 +517,43 @@ final class AppModel {
         let spaces = store.library.spaces
         guard spaces.indices.contains(index) else { return }
         switchTo(space: spaces[index].id)
+    }
+
+    // MARK: Windows
+
+    nonisolated struct WindowEntry: Identifiable {
+        let key: WindowKey
+        let space: Space?
+        let title: String
+        let tabCount: Int
+        let isCurrent: Bool
+        var id: WindowKey { key }
+    }
+
+    /// Every open Chrome window, grouped in space order, for the Dock and menu bar menus.
+    var openWindows: [WindowEntry] {
+        let order = Dictionary(uniqueKeysWithValues: store.library.spaces.enumerated().map { ($1.id, $0) })
+        var out: [WindowEntry] = []
+        for (profile, live) in bridge.profiles {
+            for w in live.windows {
+                let key = WindowKey(profile: profile, windowId: w.id)
+                let space = windowSpaces[key].flatMap { store.space($0) }
+                out.append(WindowEntry(key: key, space: space, title: w.activeTab?.displayTitle ?? "New Window",
+                                       tabCount: w.tabs.count, isCurrent: key == currentWindow))
+            }
+        }
+        return out.sorted {
+            let a = $0.space.flatMap { order[$0.id] } ?? .max, b = $1.space.flatMap { order[$0.id] } ?? .max
+            return a != b ? a < b : $0.key.windowId < $1.key.windowId
+        }
+    }
+
+    /// Brings a Chrome window to the front.
+    func focus(window key: WindowKey) {
+        run { [self] in
+            try await bridge.send("focusWindow", to: key.profile, args: ["windowId": key.windowId])
+            Chrome.activate()
+        }
     }
 
     /// Next (+1) or previous (-1) space in sidebar order, wrapping around.
