@@ -9,36 +9,32 @@ struct DataSettings: View {
     @State private var message: String?
 
     var body: some View {
-        @Bindable var model = model
         Form {
-            Section("Import from Arc") {
-                Text("Brings in Arc's spaces (with emoji and color), pinned tabs, folders and favorites. Nothing in Arc changes.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Button("Import from Arc…") { loadArc(ArcImporter.sidebarURL) }
-                        .disabled(!ArcImporter.isAvailable)
-                    Button("Choose Arc File…") {
-                        if let url = openPanel([.json]) { loadArc(url) }
+            PaneHero(symbol: "arrow.up.arrow.down", color: .green, title: "Import & Export",
+                     subtitle: "Bring your spaces over from Arc, and keep backups of everything BrowserSideKick stores.")
+            Section("Arc") {
+                LabeledContent {
+                    HStack {
+                        Button("Choose File…") { if let url = openPanel([.json]) { loadArc(url) } }
+                        Button("Import…") { loadArc(ArcImporter.sidebarURL) }
+                            .disabled(!ArcImporter.isAvailable)
                     }
-                }
-                if !ArcImporter.isAvailable {
-                    Text("Arc's sidebar file wasn't found at the usual place.").font(.caption).foregroundStyle(.secondary)
+                } label: {
+                    Text("Import from Arc")
+                    Text(ArcImporter.isAvailable
+                         ? "Spaces with emoji and color, pinned tabs, folders and favorites. Nothing in Arc changes."
+                         : "Arc's sidebar file wasn't found. Choose it from Arc's folder instead.")
                 }
             }
-            Section("Apple Intelligence") {
-                Toggle("Tidy titles of newly saved tabs", isOn: $model.autoTidyTitles)
-                    .disabled(!model.titleTidyingAvailable)
-                if !model.titleTidyingAvailable {
-                    Text("Apple Intelligence isn't available on this Mac, or is turned off in System Settings.")
-                        .font(.caption).foregroundStyle(.secondary)
+            Section("Backup") {
+                LabeledContent {
+                    Button("Export…") { save("BrowserSideKick Backup.json", .json) { try model.exportJSON(to: $0) } }
+                } label: {
+                    Text("Export backup")
+                    Text("All spaces, favorites, archived spaces and search engines, as JSON.")
                 }
-            }
-            Section("Backup and export") {
-                HStack {
-                    Button("Export Backup…") {
-                        save("BrowserSideKick Backup.json", .json) { try model.exportJSON(to: $0) }
-                    }
-                    Button("Restore Backup…") {
+                LabeledContent {
+                    Button("Restore…") {
                         guard let url = openPanel([.json]) else { return }
                         let alert = NSAlert()
                         alert.messageText = "Replace all spaces with this backup?"
@@ -48,18 +44,23 @@ struct DataSettings: View {
                         guard alert.runModal() == .alertFirstButtonReturn else { return }
                         run { try model.importBackup(from: url) }
                     }
+                } label: {
+                    Text("Restore backup")
+                    Text("Replaces everything with a backup you exported.")
                 }
-                Button("Export as Chrome Bookmarks…") {
-                    save("BrowserSideKick Bookmarks.html", .html) { try model.exportBookmarks(to: $0) }
+            }
+            Section("Chrome") {
+                LabeledContent {
+                    Button("Export…") { save("BrowserSideKick Bookmarks.html", .html) { try model.exportBookmarks(to: $0) } }
+                } label: {
+                    Text("Export as bookmarks")
+                    Text("Import it in Chrome from Bookmarks → Import Bookmarks and Settings → Bookmarks HTML File.")
                 }
-                Text("Chrome → Bookmarks → Import Bookmarks and Settings → Bookmarks HTML File.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             if let message {
-                Text(message).font(.caption)
+                Section { Label(message, systemImage: "checkmark.circle").font(.callout) }
             }
         }
-        .formStyle(.grouped)
         .sheet(item: Binding(get: { arc.map(ArcSheetItem.init) }, set: { arc = $0?.result })) { item in
             ArcImportSheet(result: item.result) { message = $0 }
         }
@@ -89,12 +90,12 @@ struct DataSettings: View {
     }
 }
 
-private struct ArcSheetItem: Identifiable {
+struct ArcSheetItem: Identifiable {
     let id = UUID()
     let result: ArcImporter.Result
 }
 
-private struct ArcImportSheet: View {
+struct ArcImportSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State var result: ArcImporter.Result
