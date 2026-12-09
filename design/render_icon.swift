@@ -312,26 +312,26 @@ func bodyRim(top: CGFloat, bottom: CGFloat) -> Layer {
 
 // MARK: - Concepts
 
-/// A. "Lit Sidebar": midnight squircle, a frosted glass browser window, and a
-/// luminous gradient sidebar holding three space dots.
+/// A. "Lit Sidebar": deep navy squircle, a frosted glass browser window, and a
+/// luminous cyan-to-blue sidebar holding three space dots.
 func conceptLitSidebar() -> [Layer] {
     var L: [Layer] = []
     let big = 64          // detailed artwork from this size up
     let small = 32        // pixel-snapped artwork at this size and below (16 px grid = 64 units, 32 px grid = 32 units)
 
     // Squircle: deep indigo with a quiet violet bloom behind the sidebar and a cool one top-right.
-    L.append(bodyShadowLayer(.linear([(0, RGBA(0x2C2659)), (1, RGBA(0x0C0A1F))], CGPoint(x: 512, y: 100), CGPoint(x: 512, y: 924))))
-    L.append(Layer(geo: .body, fill: .radial([(0, RGBA(0x8A55FF, 0.42)), (1, RGBA(0x8A55FF, 0))], CGPoint(x: 330, y: 560), 470)))
-    L.append(Layer(geo: .body, fill: .radial([(0, RGBA(0x3F7BFF, 0.26)), (1, RGBA(0x3F7BFF, 0))], CGPoint(x: 900, y: 200), 520)))
+    L.append(bodyShadowLayer(.linear([(0, RGBA(0x16285A)), (1, RGBA(0x060B1C))], CGPoint(x: 512, y: 100), CGPoint(x: 512, y: 924))))
+    L.append(Layer(geo: .body, fill: .radial([(0, RGBA(0x2F7BFF, 0.40)), (1, RGBA(0x2F7BFF, 0))], CGPoint(x: 330, y: 560), 470)))
+    L.append(Layer(geo: .body, fill: .radial([(0, RGBA(0x34C8FF, 0.22)), (1, RGBA(0x34C8FF, 0))], CGPoint(x: 900, y: 200), 520)))
     L.append(Layer(geo: .body, fill: .linear([(0, W(0.11)), (1, W(0))], CGPoint(x: 512, y: 100), CGPoint(x: 512, y: 470))))
 
-    let sideFill: Stops = [(0, RGBA(0xFF8FC0)), (0.48, RGBA(0xAA78FF)), (1, RGBA(0x5C8DFF))]
+    let sideFill: Stops = [(0, RGBA(0x7FE6FF)), (0.48, RGBA(0x3D93FF)), (1, RGBA(0x3559F5))]
 
     // ---- Detailed artwork (64 px and up) ----
     let win = CGRect(x: 188, y: 232, width: 648, height: 560)
     L.append(Layer(geo: .rrect(win, 96),
                    fill: .linear([(0, W(0.19)), (1, W(0.06))], CGPoint(x: 512, y: win.minY), CGPoint(x: 512, y: win.maxY)),
-                   shadow: Shadow(dy: 24, blur: 60, color: RGBA(0x04020E, 0.6)),
+                   shadow: Shadow(dy: 24, blur: 60, color: RGBA(0x02060F, 0.6)),
                    stroke: .linear([(0, W(0.6)), (0.45, W(0.12)), (1, W(0.24))], CGPoint(x: 512, y: win.minY), CGPoint(x: 512, y: win.maxY)),
                    strokeWidth: 3, minPx: big))
     for (i, w) in [CGFloat(300), 230, 264].enumerated() {
@@ -343,13 +343,13 @@ func conceptLitSidebar() -> [Layer] {
     let side = CGRect(x: 222, y: 266, width: 196, height: 492)
     L.append(Layer(geo: .rrect(side, 72),
                    fill: .linear(sideFill, CGPoint(x: side.minX, y: side.minY), CGPoint(x: side.maxX, y: side.maxY)),
-                   shadow: Shadow(dy: 6, blur: 76, color: RGBA(0xA35CFF, 0.8)),
-                   inner: [Shadow(dy: 9, blur: 14, color: W(0.6)), Shadow(dy: -12, blur: 34, color: RGBA(0x24157A, 0.4))],
+                   shadow: Shadow(dy: 6, blur: 76, color: RGBA(0x2E86FF, 0.8)),
+                   inner: [Shadow(dy: 9, blur: 14, color: W(0.6)), Shadow(dy: -12, blur: 34, color: RGBA(0x0E2A7A, 0.4))],
                    stroke: .linear([(0, W(0.75)), (0.4, W(0.1)), (1, W(0.3))], CGPoint(x: 0, y: side.minY), CGPoint(x: 0, y: side.maxY)),
                    strokeWidth: 2.5, minPx: big))
     let cx = side.midX
-    L.append(Layer(geo: .circle(CGPoint(x: cx, y: 392), 33), fill: .linear([(0, W(1)), (1, RGBA(0xF1EAFF))], CGPoint(x: 0, y: 359), CGPoint(x: 0, y: 425)),
-                   shadow: Shadow(dy: 5, blur: 12, color: RGBA(0x2E168A, 0.4)), minPx: big))
+    L.append(Layer(geo: .circle(CGPoint(x: cx, y: 392), 33), fill: .linear([(0, W(1)), (1, RGBA(0xE8F2FF))], CGPoint(x: 0, y: 359), CGPoint(x: 0, y: 425)),
+                   shadow: Shadow(dy: 5, blur: 12, color: RGBA(0x0E2F8A, 0.4)), minPx: big))
     L.append(Layer(geo: .circle(CGPoint(x: cx, y: 512), 26), fill: .solid(W(0.58)), inner: [Shadow(dy: 3, blur: 4, color: W(0.5))], minPx: big))
     L.append(Layer(geo: .circle(CGPoint(x: cx, y: 632), 26), fill: .solid(W(0.58)), inner: [Shadow(dy: 3, blur: 4, color: W(0.5))], minPx: big))
     L.append(bodyRim(top: 0.38, bottom: 0.12))
@@ -358,13 +358,13 @@ func conceptLitSidebar() -> [Layer] {
     let sWin = CGRect(x: 192, y: 256, width: 640, height: 512)
     L.append(Layer(geo: .rrect(sWin, 96),
                    fill: .linear([(0, W(0.26)), (1, W(0.12))], CGPoint(x: 0, y: sWin.minY), CGPoint(x: 0, y: sWin.maxY)),
-                   shadow: Shadow(dy: 16, blur: 40, color: RGBA(0x04020E, 0.6)),
+                   shadow: Shadow(dy: 16, blur: 40, color: RGBA(0x02060F, 0.6)),
                    stroke: .linear([(0, W(0.7)), (1, W(0.25))], CGPoint(x: 0, y: sWin.minY), CGPoint(x: 0, y: sWin.maxY)),
                    strokeWidth: 32, maxPx: small))
     let sSide = CGRect(x: 256, y: 320, width: 192, height: 384)
     L.append(Layer(geo: .rrect(sSide, 64),
                    fill: .linear(sideFill, CGPoint(x: 0, y: sSide.minY), CGPoint(x: 0, y: sSide.maxY)),
-                   shadow: Shadow(dy: 0, blur: 60, color: RGBA(0xB070FF, 0.8)), maxPx: small))
+                   shadow: Shadow(dy: 0, blur: 60, color: RGBA(0x3A92FF, 0.8)), maxPx: small))
     for (i, y) in [CGFloat(416), 512, 608].enumerated() {
         L.append(Layer(geo: .circle(CGPoint(x: 352, y: y), 32), fill: .solid(W(i == 0 ? 1 : 0.6)), minPx: small, maxPx: small))
     }
