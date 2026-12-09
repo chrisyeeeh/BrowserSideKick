@@ -15,6 +15,7 @@ enum DebugSnapshots {
     }
 
     static func run(dir: String, model: AppModel, sidebar: SidebarController, prefs: AppPreferences, shortcuts: ShortcutManager) {
+        if Demo.isOn { ReadmeShots.run(dir: dir, model: model, sidebar: sidebar, prefs: prefs, shortcuts: shortcuts); return }
         var jobs: [(String, NSSize, AnyView)] = []
         var prepare: [String: () -> Void] = [:]
         for page in SettingsView.Page.allCases {
