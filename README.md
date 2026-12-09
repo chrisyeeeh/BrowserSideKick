@@ -56,3 +56,12 @@ bar menu shows the current keys.
 | ⌃1–9 | Go to space 1–9 |
 | ⌘D | Save current tab to the space |
 | ⇧⌘C | Copy current URL |
+
+## Releasing
+
+`scripts/release.sh` archives a Release build, signs it with the Developer ID certificate,
+notarizes and staples the app, wraps it in a drag-to-Applications DMG, and signs, notarizes and
+staples the DMG too (the same flow as BlabberFlow). Setup notes are at the top of the script; the
+notarization login saved for BlabberFlow (`blabberflow-notary`) works for this app as well.
+Output: `build/release/BrowserSideKick-<version>.dmg` and a `BrowserSideKick.dmg` copy for the
+GitHub release.
