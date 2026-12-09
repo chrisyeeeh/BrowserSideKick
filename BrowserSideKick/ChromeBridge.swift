@@ -163,8 +163,19 @@ final class ChromeBridge {
         let profileDir: String?
         let email: String?
         let token: String?
+        let version: String?
         let windows: [LiveWindow]?
     }
+
+    /// The extension version bundled with this build of the app.
+    static let bundledExtensionVersion: String? = {
+        guard let url = Bundle.main.url(forResource: "manifest", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return json["version"] as? String
+    }()
+    /// Profiles told to reload this run, so a stale copy can't cause a reload loop.
+    @ObservationIgnored private var reloadRequested: Set<String> = []
 
     private func handle(_ data: Data, from id: ObjectIdentifier) {
         guard let client = connections[id],
@@ -181,6 +192,11 @@ final class ChromeBridge {
             p.email = env.email ?? ""
             profiles[key] = p
             onSnapshot?(key)
+            // Chrome doesn't pick up changed files in an unpacked extension by itself.
+            if let bundled = Self.bundledExtensionVersion, env.version != bundled, !reloadRequested.contains(key) {
+                reloadRequested.insert(key)
+                Task { try? await self.send("reload", to: key) }
+            }
         case "snapshot":
             guard let key = client.profileKey, let windows = env.windows else { return }
             profiles[key]?.windows = windows.filter { !$0.incognito }

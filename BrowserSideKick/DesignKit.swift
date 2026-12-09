@@ -183,6 +183,8 @@ extension AppModel {
 struct ProfileConnectionRow: View {
     @Environment(AppModel.self) private var model
     let profile: ChromeProfile
+    @State private var opening = false
+    @State private var fallback = false
 
     var body: some View {
         let state = model.connection(for: profile.directory)
@@ -194,7 +196,13 @@ struct ProfileConnectionRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            state.pill
+            if fallback && state == .missing {
+                Text("Paste chrome://extensions in the address bar (copied)")
+                    .font(.caption).foregroundStyle(.orange)
+                    .multilineTextAlignment(.trailing)
+            } else {
+                state.pill
+            }
             switch state {
             case .connected:
                 EmptyView()
@@ -202,11 +210,22 @@ struct ProfileConnectionRow: View {
                 Button("Link") { Chrome.linkExtension(profile: profile.directory) }
                     .help("Opens a page in this profile that tells the extension which profile it's in")
             case .missing:
-                Button("Open Extensions") {
+                Button {
                     ExtensionInstaller.install()
-                    ExtensionInstaller.copyPath()
-                    Chrome.openExtensionsPage(profile: profile.directory)
+                    opening = true
+                    fallback = false
+                    Task {
+                        let ok = await Chrome.openExtensionsPage(profile: profile.directory)
+                        // The folder path goes on the clipboard for "Load unpacked" unless the
+                        // clipboard is holding chrome://extensions for the user to paste.
+                        if ok { ExtensionInstaller.copyPath() }
+                        fallback = !ok
+                        opening = false
+                    }
+                } label: {
+                    if opening { ProgressView().controlSize(.small).frame(width: 96) } else { Text("Open Extensions") }
                 }
+                .disabled(opening)
                 .help("Opens chrome://extensions in this profile and copies the extension folder's path")
             }
         }

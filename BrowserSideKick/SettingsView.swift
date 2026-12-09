@@ -108,6 +108,11 @@ private struct GeneralSettings: View {
                         Text("\(Int(sidebar.width)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
                     }
                 }
+                Toggle(isOn: $sidebar.showOnAllWindows) {
+                    Text("Show beside every Chrome window")
+                    Text("Side-by-side windows each keep their own sidebar. Click one to bring its window forward.")
+                }
+                .disabled(sidebar.mode != .docked)
             }
 
             Section("Startup") {
@@ -268,6 +273,7 @@ private struct SpaceRow: View {
     @Environment(AppModel.self) private var model
     let space: Space
     @State private var emojiPicker = false
+    @State private var theming = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -275,7 +281,7 @@ private struct SpaceRow: View {
                 Text(space.emoji)
                     .font(.system(size: 18))
                     .frame(width: 34, height: 34)
-                    .background((space.colorHex.flatMap(Color.init(hex:)) ?? .secondary).opacity(0.18),
+                    .background((space.colorHex.flatMap(Color.init(hex:)) ?? .secondary).opacity(0.22),
                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -308,20 +314,12 @@ private struct SpaceRow: View {
             }
             .help("The Chrome profile this space opens in")
 
-            Menu {
-                Button("None") { model.store.updateSpace(space.id) { $0.colorHex = nil } }
-                ForEach(Color.spacePalette, id: \.self) { hex in
-                    Button(Color.paletteName(hex)) { model.store.updateSpace(space.id) { $0.colorHex = hex } }
-                }
-            } label: {
-                Circle()
-                    .fill(space.colorHex.flatMap(Color.init(hex:)) ?? Color.secondary.opacity(0.3))
-                    .frame(width: 14, height: 14)
+            Button { theming = true } label: {
+                ThemeDot(space: space)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .buttonStyle(.plain)
             .help("Space color")
+            .popover(isPresented: $theming, arrowEdge: .bottom) { SpaceThemePicker(spaceID: space.id) }
 
             Button { model.archive(space: space.id) } label: { Image(systemName: "archivebox") }
                 .buttonStyle(.borderless)
@@ -329,5 +327,25 @@ private struct SpaceRow: View {
                 .disabled(model.store.library.spaces.count <= 1)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// A space's light and dark colors as a split dot.
+private struct ThemeDot: View {
+    let space: Space
+    var body: some View {
+        let light = space.tintHex(for: .light).flatMap(Color.init(hex:))
+        let dark = space.tintHex(for: .dark).flatMap(Color.init(hex:))
+        ZStack {
+            if let light, let dark {
+                Circle().fill(light)
+                Circle().fill(dark).mask(Rectangle().offset(x: 9))
+            } else {
+                Circle().strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
+                Image(systemName: "paintpalette").font(.system(size: 9)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 18, height: 18)
+        .overlay { Circle().strokeBorder(.primary.opacity(0.15), lineWidth: 0.5) }
     }
 }

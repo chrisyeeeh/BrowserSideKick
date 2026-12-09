@@ -133,9 +133,17 @@ const commands = {
     return { windowId: w.id, tabIds: (w.tabs || []).map((t) => t.id) };
   },
   async focusWindow({ windowId, bounds }) {
-    const props = { focused: true, state: "normal" };
-    if (bounds) Object.assign(props, bounds);
+    // Keep full-screen and maximized windows as they are; only restore minimized ones.
+    const w = await chrome.windows.get(windowId);
+    const props = { focused: true };
+    if (w.state === "minimized") props.state = "normal";
+    if (bounds && (w.state === "normal" || w.state === "minimized")) Object.assign(props, bounds);
     await chrome.windows.update(windowId, props);
+    return {};
+  },
+  // The app asks for this when it ships a newer copy of the extension's files.
+  async reload() {
+    setTimeout(() => chrome.runtime.reload(), 100);
     return {};
   },
   async setBounds({ windowId, bounds }) {
