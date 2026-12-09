@@ -249,6 +249,9 @@ final class ShortcutManager {
     }
 
     private static func load(_ a: Action) -> KeyCombo? {
+        #if DEBUG
+        if Demo.isOn { return a.defaultOn ? a.defaultCombo : nil }   // screenshots show the defaults
+        #endif
         let d = UserDefaults.standard
         guard d.object(forKey: "shortcut.\(a.rawValue)") as? Bool ?? a.defaultOn else { return nil }
         if let data = d.data(forKey: "shortcut.\(a.rawValue).combo"),

@@ -74,6 +74,12 @@ final class AppModel {
     }
 
     func start() {
+        #if DEBUG
+        if Demo.isOn {
+            for (profile, windows) in Demo.windows { bridge.debugInject(profile: profile, windows: windows) }
+            return
+        }
+        #endif
         ExtensionInstaller.install()
         bridge.start()
     }
@@ -282,6 +288,9 @@ final class AppModel {
     // MARK: - Actions
 
     private func run(_ work: @escaping () async throws -> Void) {
+        #if DEBUG
+        if Demo.isOn { return }   // screenshot data: there's no Chrome to talk to
+        #endif
         Task {
             do { try await work(); lastError = nil } catch { lastError = error.localizedDescription }
         }

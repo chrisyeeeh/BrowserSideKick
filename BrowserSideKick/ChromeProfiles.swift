@@ -19,6 +19,9 @@ enum Chrome {
     static let userDataDir = URL.homeDirectory.appending(path: "Library/Application Support/Google/Chrome", directoryHint: .isDirectory)
 
     static func profiles() -> [ChromeProfile] {
+        #if DEBUG
+        if Demo.isOn { return Demo.profiles }
+        #endif
         let url = userDataDir.appending(path: "Local State")
         guard let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

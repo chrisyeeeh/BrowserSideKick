@@ -219,6 +219,14 @@ final class ChromeBridge {
 
     var connectedProfileKeys: [String] { Array(profiles.keys) }
 
+    #if DEBUG
+    /// Stands in for a connected extension (README screenshots).
+    func debugInject(profile: String, windows: [LiveWindow]) {
+        profiles[profile] = LiveProfile(key: profile, instanceId: profile, email: "", windows: windows)
+        onSnapshot?(profile)
+    }
+    #endif
+
     func isConnected(_ profileKey: String) -> Bool { profiles[profileKey] != nil }
 
     nonisolated struct Empty: Decodable {}

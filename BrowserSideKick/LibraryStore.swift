@@ -18,6 +18,9 @@ final class LibraryStore {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     init() {
+        #if DEBUG
+        if Demo.isOn { library = Demo.library(); return }
+        #endif
         if let data = try? Data(contentsOf: fileURL),
            let lib = try? JSONDecoder().decode(Library.self, from: data) {
             library = lib
