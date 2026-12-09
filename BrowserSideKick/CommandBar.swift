@@ -10,6 +10,8 @@ final class CommandBarController {
     var engine: SearchEngine?
     var selection = 0
     private(set) var newTab = true
+    /// Bumped on every open so the view can re-focus its text field.
+    private(set) var openCount = 0
     /// Searchable snapshot, built once when the bar opens instead of on every keystroke.
     private(set) var index: [CommandResult] = []
 
@@ -42,6 +44,7 @@ final class CommandBarController {
         selection = 0
         query = newTab ? "" : (model.currentLiveWindow?.activeTab?.url ?? "")
         index = buildIndex()
+        openCount += 1
         let size = NSSize(width: 640, height: 420)
         let anchor = model.currentLiveWindow.map { liveRect($0.bounds) } ?? NSScreen.main?.visibleFrame ?? .zero
         panel.setFrame(NSRect(x: anchor.midX - size.width / 2, y: anchor.maxY - size.height - anchor.height * 0.18,
@@ -259,7 +262,7 @@ struct CommandBarView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxHeight: .infinity, alignment: .top)
         .onAppear { focused = true }
-        .onChange(of: bar.isOpen) { focused = true }
+        .onChange(of: bar.openCount) { focused = true }
     }
 }
 

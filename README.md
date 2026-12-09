@@ -27,3 +27,17 @@ Work in progress.
 2. In each Chrome profile: `chrome://extensions` → Developer mode → Load unpacked →
    `~/Library/Application Support/BrowserSideKick/ChromeExtension` (Settings → Chrome → Show Folder).
 3. Settings → Chrome → **Link** each profile.
+
+4. Optional: Settings → Search → set your Confluence site in the `conf` shortcut, or import engines from Chrome.
+5. Optional: Settings → Import & Export → **Import from Arc**.
+
+## Shortcuts (only while Chrome is in front; each can be turned off)
+
+| Keys | Action |
+| --- | --- |
+| ⌘T | Command bar → new tab (type `drive` ⇥ or `conf` ⇥ to search a site) |
+| ⌘L | Command bar for the current tab (off by default) |
+| ⌘S | Hide / show sidebar (hidden: peek from the window's left edge) |
+| ⌘D | Save current tab to the space |
+| ⇧⌘C | Copy current URL |
+| ⌃1–9 | Switch space |
