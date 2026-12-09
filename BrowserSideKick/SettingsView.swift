@@ -104,7 +104,7 @@ private struct GeneralSettings: View {
                 .padding(.vertical, 4)
                 LabeledContent("Width") {
                     HStack {
-                        Slider(value: $sidebar.width, in: 180...480).frame(maxWidth: 220)
+                        Slider(value: $sidebar.width, in: SidebarController.widthRange).frame(maxWidth: 220)
                         Text("\(Int(sidebar.width)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
                     }
                 }
@@ -113,6 +113,25 @@ private struct GeneralSettings: View {
                     Text("Side-by-side windows each keep their own sidebar. Click one to bring its window forward.")
                 }
                 .disabled(sidebar.mode != .docked)
+            }
+
+            Section("Favorites") {
+                Picker(selection: $sidebar.favoriteColumns) {
+                    Text("Automatic").tag(0)
+                    Divider()
+                    ForEach(2...8, id: \.self) { n in Text("\(n)").tag(n) }
+                } label: {
+                    Text("Columns")
+                    Text("Fewer columns make bigger tiles. Automatic fits as many small tiles as the width allows.")
+                }
+                Picker(selection: $sidebar.favoriteRows) {
+                    Text("Show all").tag(0)
+                    Divider()
+                    ForEach(1...6, id: \.self) { n in Text(n == 1 ? "1 row" : "\(n) rows").tag(n) }
+                } label: {
+                    Text("Rows")
+                    Text("Past this, the last tile shows how many more there are and unfolds them.")
+                }
             }
 
             Section("Startup") {

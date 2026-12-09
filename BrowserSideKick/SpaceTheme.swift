@@ -176,7 +176,7 @@ struct SidebarWidthControl: View {
             }
             HStack(spacing: 8) {
                 Image(systemName: "sidebar.left").font(.caption).foregroundStyle(.tertiary)
-                Slider(value: $sidebar.width, in: 180...480).controlSize(.small)
+                Slider(value: $sidebar.width, in: SidebarController.widthRange).controlSize(.small)
                 Image(systemName: "sidebar.left").font(.body).foregroundStyle(.tertiary)
             }
         }

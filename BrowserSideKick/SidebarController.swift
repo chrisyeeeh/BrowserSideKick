@@ -53,6 +53,17 @@ final class SidebarController {
     var width: CGFloat {
         didSet { UserDefaults.standard.set(Double(width), forKey: "sidebarWidth"); layout() }
     }
+    static let widthRange: ClosedRange<CGFloat> = 180...480
+    static let defaultWidth: CGFloat = 260
+
+    /// Favorites grid columns; 0 fits as many 52 pt tiles as the width allows.
+    var favoriteColumns = UserDefaults.standard.integer(forKey: "favoriteColumns") {
+        didSet { UserDefaults.standard.set(favoriteColumns, forKey: "favoriteColumns") }
+    }
+    /// Most favorites rows shown before the rest fold behind a "+N" tile; 0 shows them all.
+    var favoriteRows = UserDefaults.standard.integer(forKey: "favoriteRows") {
+        didSet { UserDefaults.standard.set(favoriteRows, forKey: "favoriteRows") }
+    }
     private(set) var isPeeking = false
     var isVisible: Bool { mode == .docked || isPeeking }
 
@@ -79,7 +90,7 @@ final class SidebarController {
         self.model = model
         mode = Mode(rawValue: UserDefaults.standard.string(forKey: "sidebarMode") ?? "") ?? .docked
         let w = UserDefaults.standard.double(forKey: "sidebarWidth")
-        width = w > 0 ? CGFloat(w) : 260
+        width = w > 0 ? CGFloat(w) : Self.defaultWidth
     }
 
     func install<Content: View, Other: View>(content: Content, secondary: @escaping (WindowKey) -> Other) {
@@ -270,7 +281,7 @@ final class SidebarController {
     /// clicking one brings its window forward, where the sidebar becomes the live one.
     private func layoutSecondary(current: WindowKey?, primary: NSRect?) {
         guard let current, showOnAllWindows, let makeSecondary else {
-            secondary.values.forEach { $0.orderOut(nil) }
+            secondary.forEach { fadeOut($0.value, key: $0.key) }
             return
         }
         let windows = visibleWindows()
@@ -298,9 +309,9 @@ final class SidebarController {
                 return p
             }()
             if p.frame != frame { p.setFrame(frame, display: true) }
-            if !p.isVisible {
-                p.alphaValue = 0
-                p.orderFront(nil)
+            if !p.isVisible || fading.contains(w.key) {
+                fading.remove(w.key)
+                if !p.isVisible { p.alphaValue = 0; p.orderFront(nil) }
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.2
                     p.animator().alphaValue = 1
@@ -308,10 +319,36 @@ final class SidebarController {
             }
         }
         for (k, p) in secondary where !shown.contains(k) {
-            p.orderOut(nil)
-            // Drop panels for windows that closed.
-            if !windows.contains(where: { $0.key == k }) { secondary[k] = nil }
+            if windows.contains(where: { $0.key == k }) {
+                fadeOut(p, key: k)
+            } else {
+                // The window closed: drop its panel.
+                p.orderOut(nil)
+                fading.remove(k)
+                secondary[k] = nil
+            }
         }
+    }
+
+    /// Secondary panels fading out, so a layout pass that wants one back can cancel the fade.
+    @ObservationIgnored private var fading: Set<WindowKey> = []
+
+    /// Fades a secondary sidebar out on the same curve as the main one, instead of cutting it,
+    /// so hiding with several windows open reads as one motion rather than a flicker.
+    private func fadeOut(_ p: NSPanel, key: WindowKey) {
+        guard p.isVisible, !fading.contains(key) else { return }
+        fading.insert(key)
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = Curve.hide
+            p.animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated {
+                guard self.fading.remove(key) != nil else { return }   // shown again mid-fade
+                p.orderOut(nil)
+                p.alphaValue = 1
+            }
+        })
     }
 
     /// Other apps' (and Chrome's) on-screen windows, front to back, in Cocoa coordinates.

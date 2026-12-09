@@ -25,6 +25,8 @@ nonisolated struct TabKey: Hashable {
 final class AppModel {
     let store: LibraryStore
     let bridge: ChromeBridge
+    /// Scheduled backups to a synced folder.
+    let backups: BackupManager
     private(set) var chromeProfiles: [ChromeProfile] = Chrome.profiles()
 
     /// The Chrome window the sidebar is showing (the last focused one).
@@ -66,6 +68,7 @@ final class AppModel {
     init() {
         store = LibraryStore()
         bridge = ChromeBridge(token: ExtensionInstaller.token)
+        backups = BackupManager(store: store)
         bridge.resolveProfile = { [weak self] dir, email, instance in
             self?.resolveProfile(storedDir: dir, email: email, instanceId: instance) ?? (dir ?? "instance:\(instance)")
         }
@@ -82,6 +85,7 @@ final class AppModel {
         #endif
         ExtensionInstaller.install()
         bridge.start()
+        backups.start()
     }
 
     func reloadChromeProfiles() { chromeProfiles = Chrome.profiles() }
@@ -408,6 +412,41 @@ final class AppModel {
         store.updateSpace(spaceID) { $0.items.insert(.folder("New Folder"), at: 0) }
     }
 
+    /// Turns a folder into a space of its own, placed right after the space it was in and linked
+    /// to the same Chrome profile. Subfolders come along as they are. Tabs from the folder that are
+    /// open now stay where they are, as Today tabs.
+    @discardableResult
+    func convertFolderToSpace(_ folderID: UUID) -> Space? {
+        guard case .space(let sourceID)? = store.location(of: folderID),
+              let source = store.space(sourceID),
+              let folder = store.item(folderID), folder.isFolder else { return nil }
+        var space = Space(name: folder.title, emoji: "📁", profileDir: source.profileDir)
+        space.items = folder.children ?? []
+        store.removeItem(folderID)
+        let after = store.library.spaces.firstIndex { $0.id == sourceID } ?? (store.library.spaces.count - 1)
+        store.library.spaces.insert(space, at: min(after + 1, store.library.spaces.count))
+        let moved = Set(space.items.allTabs.map(\.id))
+        tabItems = tabItems.filter { !moved.contains($0.value) }
+        return space
+    }
+
+    /// Moves a favorite onto another favorite's spot while it's being dragged, so the grid
+    /// reorders live under the pointer. Only top-level favorites of one profile take part.
+    func reorderFavorite(_ id: UUID, onto target: UUID, profile: String) {
+        guard id != target, var favs = store.library.favorites[profile],
+              let from = favs.firstIndex(where: { $0.id == id }),
+              let to = favs.firstIndex(where: { $0.id == target }) else { return }
+        // Removing first shifts the target left when moving forward, so the item lands after it.
+        let item = favs.remove(at: from)
+        favs.insert(item, at: to)
+        store.library.favorites[profile] = favs
+    }
+
+    /// Whether `id` is one of a profile's top-level favorites.
+    func isTopLevelFavorite(_ id: UUID, profile: String) -> Bool {
+        store.library.favorites[profile]?.contains { $0.id == id } ?? false
+    }
+
     // MARK: Spaces and windows
 
     /// Shows a space: focuses one of its windows, or opens one where the current window is.
@@ -516,10 +555,13 @@ final class AppModel {
 
     // MARK: Shortcuts and command bar
 
-    func copyActiveURL() {
-        guard let url = currentLiveWindow?.activeTab?.url else { return }
+    /// Copies the URL of the active tab in `window` (the focused window when nil).
+    @discardableResult
+    func copyActiveURL(in window: WindowKey? = nil) -> Bool {
+        guard let key = window ?? currentWindow, let url = liveWindow(key)?.activeTab?.url, !url.isEmpty else { return false }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url, forType: .string)
+        return true
     }
 
     func switchTo(spaceAt index: Int) {

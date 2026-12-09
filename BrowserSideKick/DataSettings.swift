@@ -26,6 +26,7 @@ struct DataSettings: View {
                          : "Arc's sidebar file wasn't found. Choose it from Arc's folder instead.")
                 }
             }
+            AutomaticBackupSection(backups: model.backups)
             Section("Backup") {
                 LabeledContent {
                     Button("Export…") { save("BrowserSideKick Backup.json", .json) { try model.exportJSON(to: $0) } }
@@ -35,7 +36,7 @@ struct DataSettings: View {
                 }
                 LabeledContent {
                     Button("Restore…") {
-                        guard let url = openPanel([.json]) else { return }
+                        guard let url = openPanel([.json], in: model.backups.folder) else { return }
                         let alert = NSAlert()
                         alert.messageText = "Replace all spaces with this backup?"
                         alert.informativeText = "Your current spaces, favorites and archive are replaced."
@@ -74,10 +75,10 @@ struct DataSettings: View {
         do { try work(); message = "Done." } catch { message = error.localizedDescription }
     }
 
-    private func openPanel(_ types: [UTType]) -> URL? {
+    private func openPanel(_ types: [UTType], in folder: URL? = nil) -> URL? {
         let p = NSOpenPanel()
         p.allowedContentTypes = types
-        p.directoryURL = ArcImporter.sidebarURL.deletingLastPathComponent()
+        p.directoryURL = folder ?? ArcImporter.sidebarURL.deletingLastPathComponent()
         return p.runModal() == .OK ? p.url : nil
     }
 
@@ -87,6 +88,82 @@ struct DataSettings: View {
         p.allowedContentTypes = [type]
         guard p.runModal() == .OK, let url = p.url else { return }
         run { try write(url) }
+    }
+}
+
+/// Scheduled backups to iCloud Drive, Google Drive, Dropbox or any folder.
+private struct AutomaticBackupSection: View {
+    @Bindable var backups: BackupManager
+    @State private var locations: [BackupManager.CloudLocation] = []
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Menu(backups.folder == nil ? "Choose…" : "Change…") {
+                    ForEach(locations) { loc in
+                        Button { backups.use(loc) } label: { Label(loc.name, systemImage: loc.symbol) }
+                    }
+                    if !locations.isEmpty { Divider() }
+                    Button("Other Folder…") { backups.chooseFolder() }
+                    if backups.folder != nil {
+                        Divider()
+                        Button("Show in Finder") { backups.showInFinder() }
+                        Button("Stop Backing Up") { backups.stopBackingUp() }
+                    }
+                }
+                .fixedSize()
+            } label: {
+                Text("Back up to")
+                Text(backups.folderDescription ?? "Pick a folder that iCloud Drive, Google Drive or Dropbox syncs, so the backup leaves this Mac.")
+            }
+
+            Picker(selection: $backups.frequency) {
+                ForEach(BackupManager.Frequency.allCases) { f in Text(f.title).tag(f) }
+            } label: {
+                Text("How often")
+                Text("Only backs up when something changed since the last backup.")
+            }
+            .disabled(backups.folder == nil)
+
+            Picker(selection: $backups.style) {
+                Text("Replace the last backup").tag(BackupManager.Style.replace)
+                Text("Add a new file").tag(BackupManager.Style.addNew)
+            } label: {
+                Text("Each backup")
+                Text(backups.style == .replace
+                     ? "Keeps a single file, “\(BackupManager.fileStem).json”."
+                     : "Keeps a dated file per backup, so you can go back further.")
+            }
+            .disabled(backups.folder == nil)
+
+            if backups.style == .addNew {
+                Picker(selection: $backups.keep) {
+                    ForEach(BackupManager.keepChoices, id: \.self) { n in
+                        Text(n == 0 ? "All of them" : "The last \(n)").tag(n)
+                    }
+                } label: {
+                    Text("Keep")
+                    Text("Older backups go to the Trash.")
+                }
+                .disabled(backups.folder == nil)
+            }
+
+            LabeledContent {
+                Button("Back Up Now") { backups.backUpNow() }
+                    .disabled(backups.folder == nil)
+            } label: {
+                if let err = backups.lastError {
+                    Text(err).foregroundStyle(.red)
+                } else if let last = backups.lastBackup {
+                    Text("Last backup \(last.formatted(.relative(presentation: .named)))")
+                } else {
+                    Text("No backup yet")
+                }
+            }
+        } header: {
+            Text("Automatic backup")
+        }
+        .onAppear { locations = BackupManager.cloudLocations() }
     }
 }
 
