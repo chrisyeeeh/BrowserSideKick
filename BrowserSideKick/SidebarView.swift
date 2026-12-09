@@ -815,6 +815,9 @@ struct ItemMenu: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.url ?? "", forType: .string)
             }
+            if let url = item.url, model.store.location(of: item.id) != .menuBar {
+                Button("Pin to Menu Bar") { model.pinToMenuBar(title: item.title, url: url, favicon: item.faviconURL) }
+            }
             if model.titleTidyingAvailable {
                 Button("Tidy Title") { model.tidyTitle(item.id, force: true) }
             }
@@ -928,6 +931,7 @@ private struct TabRow: View {
             if let p = model.currentProfile {
                 Button("Add to Favorites") { withAnimation(Motion.rows) { model.pin(tab: tab, to: .favorites(p)) } }
             }
+            Button("Pin to Menu Bar") { model.pinToMenuBar(tab: tab) }
             Menu("Move to Space") {
                 ForEach(model.store.library.spaces.filter { $0.id != model.currentSpace?.id }) { s in
                     Button("\(s.emoji) \(s.name)") { model.move(tab: tab, toSpace: s.id) }

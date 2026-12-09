@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings, laid out like System Settings: a sidebar of panes, each opening with a hero card.
 struct SettingsView: View {
     enum Page: String, CaseIterable, Identifiable {
-        case general, chrome, spaces, shortcuts, search, data
+        case general, chrome, spaces, menuBar, shortcuts, search, data
         var id: String { rawValue }
 
         var title: String {
@@ -11,6 +11,7 @@ struct SettingsView: View {
             case .general: "General"
             case .chrome: "Chrome"
             case .spaces: "Spaces"
+            case .menuBar: "Menu Bar"
             case .shortcuts: "Shortcuts"
             case .search: "Search"
             case .data: "Import & Export"
@@ -22,6 +23,7 @@ struct SettingsView: View {
             case .general: "gearshape.fill"
             case .chrome: "puzzlepiece.extension.fill"
             case .spaces: "square.stack.fill"
+            case .menuBar: "menubar.rectangle"
             case .shortcuts: "command"
             case .search: "magnifyingglass"
             case .data: "arrow.up.arrow.down"
@@ -33,6 +35,7 @@ struct SettingsView: View {
             case .general: .gray
             case .chrome: .blue
             case .spaces: .purple
+            case .menuBar: .teal
             case .shortcuts: .indigo
             case .search: .orange
             case .data: .green
@@ -55,7 +58,17 @@ struct SettingsView: View {
             Self.pane(page).navigationTitle(page.title)
         }
         .frame(minWidth: 760, minHeight: 540)
-        .onAppear { model.reloadChromeProfiles() }
+        .onAppear {
+            model.reloadChromeProfiles()
+            takeRequestedPage()
+        }
+        .onChange(of: model.requestedSettingsPage) { takeRequestedPage() }
+    }
+
+    private func takeRequestedPage() {
+        guard let p = model.requestedSettingsPage else { return }
+        page = p
+        model.requestedSettingsPage = nil
     }
 
     @ViewBuilder
@@ -65,6 +78,7 @@ struct SettingsView: View {
             case .general: GeneralSettings()
             case .chrome: ChromeSettings()
             case .spaces: SpacesSettings()
+            case .menuBar: MenuBarSettings()
             case .shortcuts: ShortcutSettings()
             case .search: SearchSettings()
             case .data: DataSettings()

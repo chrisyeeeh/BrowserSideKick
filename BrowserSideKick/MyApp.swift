@@ -25,6 +25,16 @@ private struct MenuContent: View {
     var body: some View {
         let model = delegate.model
         let shortcuts = delegate.shortcuts
+        let links = model.store.library.menuBarLinks
+        if !links.isEmpty {
+            Section("Pinned Links") {
+                ForEach(links) { link in MenuBarLinkItem(item: link, model: model) }
+            }
+        }
+        Button("Pin Current Tab Here") { model.pinActiveTabToMenuBar() }
+            .disabled(model.currentLiveWindow?.activeTab == nil || model.activeTabIsInMenuBar)
+        Button("Edit Pinned Links…") { delegate.showSettings(page: .menuBar) }
+        Divider()
         Button(delegate.sidebar.mode == .docked ? "Hide Sidebar" : "Keep Sidebar Open") { delegate.sidebar.toggleMode() }
             .menuShortcut(shortcuts?.combo(.toggleSidebar))
         Button("Command Bar") { delegate.commandBar.open(newTab: true) }
@@ -58,6 +68,35 @@ private struct MenuContent: View {
         Button("Settings…") { delegate.showSettings() }.keyboardShortcut(",")
         Divider()
         Button("Quit BrowserSideKick") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}
+
+/// A pinned link in the menu bar menu (a folder becomes a submenu). Icons come from the favicon
+/// cache, since a menu can't wait for one to load.
+private struct MenuBarLinkItem: View {
+    let item: SidebarItem
+    let model: AppModel
+
+    var body: some View {
+        if item.isFolder {
+            Menu(item.title) {
+                ForEach(item.children ?? []) { child in MenuBarLinkItem(item: child, model: model) }
+            }
+        } else {
+            Button {
+                model.openMenuBarLink(item.id)
+            } label: {
+                Label {
+                    Text(item.title)
+                } icon: {
+                    if let image = FaviconCache.shared.menuImage(favicon: item.faviconURL, pageURL: item.url) {
+                        Image(nsImage: image)
+                    } else {
+                        Image(systemName: "link")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -122,6 +161,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Right-clicking the Dock icon lists Chrome's windows by space, like Chrome's own Dock menu.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
+        let links = model.store.library.menuBarLinks.allTabs
+        if !links.isEmpty {
+            menu.addItem(.sectionHeader(title: "Pinned Links"))
+            for link in links {
+                let item = ActionMenuItem(link.title) { [weak self] in self?.model.openMenuBarLink(link.id) }
+                item.image = FaviconCache.shared.menuImage(favicon: link.faviconURL, pageURL: link.url)
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
         let windows = model.openWindows
         if windows.isEmpty {
             let empty = NSMenuItem(title: "No Chrome windows", action: nil, keyEquivalent: "")
@@ -161,6 +210,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         present(id: "archive", title: "Archived Spaces", size: NSSize(width: 760, height: 480)) {
             ArchiveView().environment(model).environment(sidebar)
         }
+    }
+
+    func showSettings(page: SettingsView.Page) {
+        model.requestedSettingsPage = page
+        showSettings()
     }
 
     func showSettings() {

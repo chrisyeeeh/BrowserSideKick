@@ -111,3 +111,30 @@ width. The slider in Customize Space and Settings is still there.
 Code: `WidthPopover`, `ResizeHandle` in `SidebarView.swift`.
 
 - [ ] Builds; dragging the slider resizes smoothly and Chrome makes room.
+
+## 7. Links pinned to the menu bar — Built, untested
+
+For links that don't belong to any one space (e.g. Claude artifacts). They're listed at the top
+of the menu bar menu under **Pinned Links** (folders would show as submenus), and in the Dock menu.
+
+- **Pin:** "Pin Current Tab Here" in the menu bar menu; "Pin to Menu Bar" when you right-click a Today tab
+  or a saved tab in the sidebar; or paste a link / "Add Current Tab" in Settings › Menu Bar. Pinning
+  is a copy: the tab stays where it is in the sidebar. Titles get tidied like saved tabs.
+- **Profile:** Settings › Menu Bar › "Open links in" sets the default (or "The profile in front"),
+  and each link can override it.
+- **Opening:** if the link is already open in that profile, that tab comes forward; otherwise it
+  opens in that profile's front window, a new window if it has none, or launches Chrome in that profile if the
+  extension isn't connected.
+- Settings › Menu Bar also renames (inline), reorders (drag), opens and removes links.
+- They also show up in the ⌘T command bar, badged "Menu Bar".
+
+Stored in `library.json` as `menuBarLinks` and `menuBarProfile`, with a `profileDir` override on
+each link, so backups and Export include them. Code: `MenuBarSettings.swift`, `MenuBarLinkItem` in
+`MyApp.swift`, the "Menu bar links" section of `AppModel`, `LibraryStore.Location.menuBar`.
+
+- [ ] Builds.
+- [ ] Favicons show in the menu. A menu can only show icons that are already cached, so they're
+      prefetched at launch and when pinned. Check they appear on the first open after a relaunch.
+- [ ] A link set to the work profile opens there while a personal window is in front, and focuses
+      an existing tab instead of duplicating it.
+- [ ] "Edit Pinned Links…" opens Settings on the Menu Bar pane, including when Settings is already open.

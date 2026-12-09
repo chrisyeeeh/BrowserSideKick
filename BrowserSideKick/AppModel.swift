@@ -52,6 +52,12 @@ final class AppModel {
     func showArchive() { onShowArchive?() }
     @ObservationIgnored var onShowSettings: (() -> Void)?
     func showSettings() { onShowSettings?() }
+    /// The Settings pane to open next; Settings takes it and clears it.
+    var requestedSettingsPage: SettingsView.Page?
+    func showSettings(_ page: SettingsView.Page) {
+        requestedSettingsPage = page
+        onShowSettings?()
+    }
     @ObservationIgnored var onShowSetupGuide: (() -> Void)?
     func showSetupGuide() { onShowSetupGuide?() }
     /// Set when the sidebar should be repositioned (window moved, focus changed, ...).
@@ -86,6 +92,9 @@ final class AppModel {
         ExtensionInstaller.install()
         bridge.start()
         backups.start()
+        for link in store.library.menuBarLinks.allTabs {
+            FaviconCache.shared.prefetch(favicon: link.faviconURL, pageURL: link.url)
+        }
     }
 
     func reloadChromeProfiles() { chromeProfiles = Chrome.profiles() }
@@ -303,6 +312,7 @@ final class AppModel {
     /// Opens or focuses a saved item in the current window (or its space's window).
     func open(itemID: UUID) {
         guard let item = store.item(itemID), let url = item.url, let loc = store.location(of: itemID) else { return }
+        if loc == .menuBar { openMenuBarLink(itemID); return }
         run { [self] in
             switch loc {
             case .favorites(let profile):
@@ -323,6 +333,8 @@ final class AppModel {
                 } else {
                     try await openTab(url: url, item: itemID, in: window)
                 }
+            case .menuBar:
+                break
             }
         }
     }
@@ -390,7 +402,8 @@ final class AppModel {
         guard let w = currentWindow, let space = currentSpace else { return }
         let item = SidebarItem.tab(title: tab.displayTitle, url: tab.url, favicon: tab.favIconUrl.isEmpty ? nil : tab.favIconUrl)
         store.withItems(loc ?? .space(space.id)) { $0.insert(item, before: before, intoFolder: intoFolder) }
-        tabItems[TabKey(profile: w.profile, tabId: tab.id)] = item.id
+        // A menu bar link is a shortcut, not the tab's home: the tab stays where it shows now.
+        if loc != .menuBar { tabItems[TabKey(profile: w.profile, tabId: tab.id)] = item.id }
         if autoTidyTitles { tidyTitle(item.id) }
     }
 
@@ -445,6 +458,73 @@ final class AppModel {
     /// Whether `id` is one of a profile's top-level favorites.
     func isTopLevelFavorite(_ id: UUID, profile: String) -> Bool {
         store.library.favorites[profile]?.contains { $0.id == id } ?? false
+    }
+
+    // MARK: Menu bar links
+
+    /// Pins a link to the menu bar menu. It's a copy: the tab, and any saved item, stay as they are.
+    /// A link that's already there isn't added twice.
+    func pinToMenuBar(title: String, url: String, favicon: String? = nil) {
+        guard url.hasPrefix("http") || url.hasPrefix("file:"),
+              !store.library.menuBarLinks.allTabs.contains(where: { $0.url.map { urlsMatch($0, url) } ?? false }) else { return }
+        let item = SidebarItem.tab(title: title, url: url, favicon: favicon)
+        store.library.menuBarLinks.append(item)
+        if autoTidyTitles { tidyTitle(item.id) }
+        FaviconCache.shared.prefetch(favicon: favicon, pageURL: url)
+    }
+
+    func pinToMenuBar(tab: LiveTab) {
+        pinToMenuBar(title: tab.displayTitle, url: tab.url, favicon: tab.favIconUrl.nonEmpty)
+    }
+
+    /// Pins the focused window's active tab to the menu bar menu.
+    func pinActiveTabToMenuBar() {
+        guard let tab = currentLiveWindow?.activeTab else { return }
+        pinToMenuBar(tab: tab)
+    }
+
+    var activeTabIsInMenuBar: Bool {
+        guard let url = currentLiveWindow?.activeTab?.url else { return false }
+        return store.library.menuBarLinks.allTabs.contains { $0.url.map { urlsMatch($0, url) } ?? false }
+    }
+
+    /// The profile a menu bar link opens in: its own, else the default from Settings, else the
+    /// profile of the Chrome window in front.
+    func menuBarProfile(for item: SidebarItem) -> String? {
+        [item.profileDir, store.library.menuBarProfile].compactMap { $0 }.first { p in
+            chromeProfiles.contains { $0.directory == p }
+        } ?? currentProfile
+    }
+
+    /// Opens a menu bar link in its profile. If it's already open there, that tab comes forward;
+    /// otherwise it opens as a new tab in that profile's front window (or a new window).
+    func openMenuBarLink(_ id: UUID) {
+        guard let item = store.library.menuBarLinks.find(id), let url = item.url,
+              let profile = menuBarProfile(for: item) else { return }
+        Chrome.activate()
+        guard bridge.isConnected(profile) else {
+            // The extension isn't running in that profile (or Chrome is closed): Chrome can still
+            // open the URL in the profile from the command line.
+            Chrome.open(profile: profile, url: url)
+            return
+        }
+        run { [self] in
+            if let tab = bridge.profiles[profile]?.windows.lazy.flatMap(\.tabs).first(where: { urlsMatch($0.url, url) }) {
+                try await bridge.send("activateTab", to: profile, args: ["tabId": tab.id])
+            } else if let window = frontWindow(inProfile: profile) {
+                try await openTab(url: url, item: nil, in: window)
+            } else {
+                _ = try await bridge.send("newWindow", to: profile, args: ["url": url, "focused": true], as: NewWindow.self)
+            }
+        }
+    }
+
+    /// The window to open a tab in for a profile: the focused one if it's that profile's, else
+    /// the window of the space that profile showed last, else any of its windows.
+    private func frontWindow(inProfile profile: String) -> WindowKey? {
+        if let cw = currentWindow, cw.profile == profile, liveWindow(cw) != nil { return cw }
+        if let s = store.library.lastSpaceByProfile[profile], let w = lastWindowForSpace[s], liveWindow(w) != nil { return w }
+        return bridge.profiles[profile]?.windows.first.map { WindowKey(profile: profile, windowId: $0.id) }
     }
 
     // MARK: Spaces and windows
