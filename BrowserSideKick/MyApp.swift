@@ -9,17 +9,40 @@ struct BrowserSideKickApp: App {
         MenuBarExtra("BrowserSideKick", systemImage: "sidebar.left") {
             MenuContent(delegate: delegate)
         }
+        .commands {
+            // The app menu, when the app shows in the Dock.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { delegate.showSettings() }.keyboardShortcut(",")
+            }
+        }
     }
 }
 
+/// The menu bar menu. Shortcut hints follow the user's bindings; they act while Chrome is in front.
 private struct MenuContent: View {
     let delegate: AppDelegate
 
     var body: some View {
+        let model = delegate.model
+        let shortcuts = delegate.shortcuts
         Button(delegate.sidebar.mode == .docked ? "Hide Sidebar" : "Keep Sidebar Open") { delegate.sidebar.toggleMode() }
+            .menuShortcut(shortcuts?.combo(.toggleSidebar))
         Button("Command Bar") { delegate.commandBar.open(newTab: true) }
+            .menuShortcut(shortcuts?.combo(.commandBar))
+        Menu("Switch Space") {
+            ForEach(Array(model.store.library.spaces.enumerated()), id: \.element.id) { i, space in
+                Button("\(space.emoji)  \(space.name)") { delegate.switchTo(space: space.id) }
+                    .menuShortcut(i < 9 ? shortcuts?.combo(.switchSpace).map { KeyCombo(keyCode: ShortcutManager.digitKeys[i], modifiers: $0.flags, key: "\(i + 1)") } : nil)
+            }
+            Divider()
+            Button("Next Space") { delegate.cycleSpace(1) }
+                .menuShortcut(shortcuts?.combo(.nextSpace))
+            Button("Previous Space") { delegate.cycleSpace(-1) }
+                .menuShortcut(shortcuts?.combo(.previousSpace))
+        }
         Button("Archived Spaces…") { delegate.showArchive() }
         Divider()
+        Button("Setup Guide…") { delegate.showSetupGuide() }
         Button("Settings…") { delegate.showSettings() }.keyboardShortcut(",")
         Divider()
         Button("Quit BrowserSideKick") { NSApp.terminate(nil) }.keyboardShortcut("q")
@@ -28,23 +51,50 @@ private struct MenuContent: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
+    let prefs = AppPreferences()
     lazy var sidebar = SidebarController(model: model)
     lazy var commandBar = CommandBarController(model: model)
-    private var shortcuts: ShortcutManager!
+    private(set) var shortcuts: ShortcutManager?
     private var windows: [String: NSWindow] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        prefs.applyDockPolicy()
         model.start()
         sidebar.install(content: SidebarView().environment(model).environment(sidebar))
         model.onShowArchive = { [weak self] in self?.showArchive() }
         model.onShowSettings = { [weak self] in self?.showSettings() }
+        model.onShowSetupGuide = { [weak self] in self?.showSetupGuide() }
         commandBar.install(content: CommandBarView().environment(commandBar))
         model.onShowCommandBar = { [weak self] newTab in self?.commandBar.toggle(newTab: newTab) }
         shortcuts = ShortcutManager(model: model, sidebar: sidebar, commandBar: commandBar)
+        #if DEBUG
+        if let dir = ProcessInfo.processInfo.environment["BSK_SNAPSHOT_DIR"] {
+            DebugSnapshots.run(dir: dir, model: model, sidebar: sidebar, prefs: prefs, shortcuts: shortcuts!)
+            return
+        }
+        #endif
+        if !prefs.onboardingDone { showSetupGuide() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         model.store.saveNow()
+    }
+
+    /// Clicking the Dock icon opens Settings (or the setup guide until it's done).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { prefs.onboardingDone ? showSettings() : showSetupGuide() }
+        return true
+    }
+
+    // Switching spaces from the menu: bring Chrome forward first so the sidebar follows.
+    func switchTo(space id: UUID) {
+        Chrome.activate()
+        model.switchTo(space: id)
+    }
+
+    func cycleSpace(_ step: Int) {
+        Chrome.activate()
+        model.cycleSpace(by: step)
     }
 
     func showArchive() {
@@ -54,20 +104,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showSettings() {
-        present(id: "settings", title: "BrowserSideKick Settings", size: NSSize(width: 680, height: 500)) {
-            SettingsView(shortcuts: shortcuts).environment(model).environment(sidebar)
+        guard let shortcuts else { return }
+        present(id: "settings", title: "BrowserSideKick Settings", size: NSSize(width: 820, height: 600), chromeless: true) {
+            SettingsView()
+                .environment(model).environment(sidebar).environment(prefs).environment(shortcuts)
+        }
+    }
+
+    func showSetupGuide() {
+        guard let shortcuts else { return }
+        present(id: "setup", title: "Welcome to BrowserSideKick", size: NSSize(width: 640, height: 620), chromeless: true, resizable: false) {
+            SetupGuide { [weak self] in self?.windows["setup"]?.close() }
+                .environment(model).environment(prefs).environment(shortcuts)
         }
     }
 
     /// Shows a regular window (an agent app has no Window menu, so we keep and reuse them).
-    private func present<V: View>(id: String, title: String, size: NSSize, @ViewBuilder content: () -> V) {
+    /// `chromeless` lets content run under a transparent title bar.
+    private func present<V: View>(id: String, title: String, size: NSSize, chromeless: Bool = false, resizable: Bool = true,
+                                  @ViewBuilder content: () -> V) {
         let window = windows[id] ?? {
-            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                             backing: .buffered, defer: false)
+            var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
+            if resizable { style.insert(.resizable) }
+            if chromeless { style.insert(.fullSizeContentView) }
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
             w.title = title
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: content())
+            if chromeless {
+                w.titlebarAppearsTransparent = true
+                w.titleVisibility = .hidden
+                w.toolbarStyle = .unified
+            }
+            w.contentViewController = NSHostingController(rootView: content())
+            w.setContentSize(size)
             w.center()
             windows[id] = w
             return w

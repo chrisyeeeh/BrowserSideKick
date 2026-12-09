@@ -50,6 +50,8 @@ final class AppModel {
     func showArchive() { onShowArchive?() }
     @ObservationIgnored var onShowSettings: (() -> Void)?
     func showSettings() { onShowSettings?() }
+    @ObservationIgnored var onShowSetupGuide: (() -> Void)?
+    func showSetupGuide() { onShowSetupGuide?() }
     /// Set when the sidebar should be repositioned (window moved, focus changed, ...).
     @ObservationIgnored var onLayoutChange: (() -> Void)?
     /// Renames newly saved tabs with Apple Intelligence (Arc's Tidy Titles).
@@ -503,6 +505,40 @@ final class AppModel {
         let spaces = store.library.spaces
         guard spaces.indices.contains(index) else { return }
         switchTo(space: spaces[index].id)
+    }
+
+    /// Next (+1) or previous (-1) space in sidebar order, wrapping around.
+    func cycleSpace(by step: Int) {
+        let spaces = store.library.spaces
+        guard !spaces.isEmpty else { return }
+        let i = currentSpace.flatMap { s in spaces.firstIndex { $0.id == s.id } } ?? 0
+        switchTo(space: spaces[(i + step + spaces.count) % spaces.count].id)
+    }
+
+    // MARK: Linking spaces to profiles
+
+    /// Links a space to a Chrome profile. Its windows in the old profile go to another space of
+    /// that profile; next time the space is opened it opens in the new profile.
+    func link(space spaceID: UUID, toProfile dir: String) {
+        guard let old = store.space(spaceID)?.profileDir, old != dir else { return }
+        store.updateSpace(spaceID) { $0.profileDir = dir }
+        windowSpaces = windowSpaces.filter { !($0.value == spaceID && $0.key.profile != dir) }
+        lastWindowForSpace[spaceID] = nil
+        if store.library.lastSpaceByProfile[old] == spaceID { store.library.lastSpaceByProfile[old] = nil }
+        reconcile(profile: old)
+    }
+
+    /// Profiles in Chrome plus any a space still points at that Chrome no longer lists.
+    var linkableProfiles: [ChromeProfile] {
+        var out = chromeProfiles
+        for s in store.library.spaces where !out.contains(where: { $0.directory == s.profileDir }) {
+            out.append(ChromeProfile(directory: s.profileDir, name: s.profileDir, email: ""))
+        }
+        return out
+    }
+
+    func spaces(inProfile dir: String) -> [Space] {
+        store.library.spaces.filter { $0.profileDir == dir }
     }
 
     /// Loads a URL in the current window's active tab (⌘L), or a new tab if there is none.

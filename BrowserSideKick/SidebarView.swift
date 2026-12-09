@@ -246,7 +246,17 @@ struct SpaceMenu: View {
                 Button(Color.paletteName(hex)) { model.store.updateSpace(space.id) { $0.colorHex = hex } }
             }
         }
-        Text("Chrome profile: \(model.profileName(space.profileDir))")
+        Menu("Chrome Profile: \(model.profileName(space.profileDir))") {
+            ForEach(model.linkableProfiles) { p in
+                Toggle(isOn: Binding(get: { space.profileDir == p.directory },
+                                     set: { if $0 { model.link(space: space.id, toProfile: p.directory) } })) {
+                    Text(p.name)
+                    Text(model.bridge.isConnected(p.directory) ? (p.email.isEmpty ? p.directory : p.email) : "Not connected")
+                }
+            }
+            Divider()
+            Button("Manage Profiles…") { model.showSettings() }
+        }
         Divider()
         Button("Archive Space…") { model.archive(space: space.id) }
             .disabled(model.store.library.spaces.count <= 1)
@@ -525,9 +535,9 @@ private struct StatusBanner: View {
         } else if model.bridge.profiles.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Chrome isn't connected").font(.caption.weight(.semibold))
-                Text("Install the companion extension in each Chrome profile (Settings → Chrome).")
+                Text("Add the companion extension to each Chrome profile.")
                     .font(.caption2).foregroundStyle(.secondary)
-                Button("Open Settings") { model.showSettings() }.font(.caption)
+                Button("Open Setup Guide") { model.showSetupGuide() }.font(.caption)
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)

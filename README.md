@@ -23,21 +23,36 @@ Work in progress.
 
 ## Setup
 
-1. Build and run the app in Xcode.
-2. In each Chrome profile: `chrome://extensions` → Developer mode → Load unpacked →
-   `~/Library/Application Support/BrowserSideKick/ChromeExtension` (Settings → Chrome → Show Folder).
-3. Settings → Chrome → **Link** each profile.
+1. Build and run the app in Xcode. The **setup guide** opens on first launch (later: menu bar → Setup Guide…).
+2. The guide opens `chrome://extensions` in each profile and copies the extension folder's path.
+   Turn on Developer mode, then drag the folder from the guide onto the page (or Load unpacked → ⌘⇧G → paste).
+   The folder is `~/Library/Application Support/BrowserSideKick/ChromeExtension`.
+3. Profiles turn green once connected. Spaces are linked to profiles in the guide, in Settings → Spaces,
+   or from a space's ⋯ menu → Chrome Profile.
+4. Optional: Settings → Search → set your Confluence site in the `conf` engine, or import engines from Chrome.
+5. Optional: Import from Arc (in the guide, or Settings → Import & Export).
 
-4. Optional: Settings → Search → set your Confluence site in the `conf` shortcut, or import engines from Chrome.
-5. Optional: Settings → Import & Export → **Import from Arc**.
+Settings → General has **Open at login** and **Show in Dock**.
 
-## Shortcuts (only while Chrome is in front; each can be turned off)
+### Why an unpacked extension?
 
-| Keys | Action |
+Chrome on macOS only installs extensions from the Chrome Web Store (or by enterprise policy). An
+unpacked, Developer-mode extension is the one way to ship it inside the app: it keeps working across
+Chrome restarts and updates, but has to be loaded once per profile, and a managed (work) profile can
+block Developer mode. The manifest carries a fixed `key`, so if it's later published to the Web Store
+(unlisted is fine) it keeps the same ID and the app works with either.
+
+## Shortcuts
+
+Only active while Chrome is in front. Rebind or turn off any of them in Settings → Shortcuts; the menu
+bar menu shows the current keys.
+
+| Default | Action |
 | --- | --- |
 | ⌘T | Command bar → new tab (type `drive` ⇥ or `conf` ⇥ to search a site) |
 | ⌘L | Command bar for the current tab (off by default) |
-| ⌘S | Hide / show sidebar (hidden: peek from the window's left edge) |
+| ⌘S | Hide or keep the sidebar open (hidden: peek from the window's left edge) |
+| ⌃⌘→ / ⌃⌘← | Next / previous space |
+| ⌃1–9 | Go to space 1–9 |
 | ⌘D | Save current tab to the space |
 | ⇧⌘C | Copy current URL |
-| ⌃1–9 | Switch space |

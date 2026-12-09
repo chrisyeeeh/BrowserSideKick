@@ -7,6 +7,10 @@ nonisolated struct ChromeProfile: Identifiable, Hashable {
     let directory: String
     let name: String
     let email: String
+    /// Chrome's profile color as 0xRRGGBB, if set.
+    var colorRGB: Int? = nil
+    /// The account picture Chrome keeps for the profile, if any.
+    var pictureURL: URL? = nil
 }
 
 /// Reads Chrome's profiles and launches Chrome in a given profile.
@@ -22,9 +26,16 @@ enum Chrome {
         else { return [] }
         return cache.compactMap { dir, value in
             guard let info = value as? [String: Any] else { return nil }
+            let color = (info["profile_highlight_color"] as? Int).map { $0 & 0xFFFFFF }
+            let picture = (info["gaia_picture_file_name"] as? String).flatMap { file -> URL? in
+                guard !file.isEmpty else { return nil }
+                let url = userDataDir.appending(path: dir).appending(path: file)
+                return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? url : nil
+            }
             return ChromeProfile(directory: dir,
                                  name: info["name"] as? String ?? dir,
-                                 email: info["user_name"] as? String ?? "")
+                                 email: info["user_name"] as? String ?? "",
+                                 colorRGB: color, pictureURL: picture)
         }
         .sorted { a, b in
             if a.directory == "Default" { return true }
@@ -56,6 +67,11 @@ enum Chrome {
         var c = URLComponents(string: "https://bind.browsersidekick.invalid/")!
         c.queryItems = [URLQueryItem(name: "profile", value: profile)]
         open(profile: profile, url: c.url!.absoluteString)
+    }
+
+    /// Opens chrome://extensions in a profile, where the companion extension is loaded.
+    static func openExtensionsPage(profile: String) {
+        open(profile: profile, url: "chrome://extensions")
     }
 
     static func activate() {
@@ -91,8 +107,16 @@ enum ExtensionInstaller {
         try? config.write(to: folder.appending(path: "config.js"), atomically: true, encoding: .utf8)
     }
 
+    static var path: String { folder.path(percentEncoded: false) }
+
     static func revealInFinder() {
         install()
-        NSWorkspace.shared.activateFileViewerSelecting([folder.appending(path: "manifest.json")])
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+
+    /// Puts the folder path on the clipboard, for ⌘⇧G in Chrome's "Load unpacked" dialog.
+    static func copyPath() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
     }
 }

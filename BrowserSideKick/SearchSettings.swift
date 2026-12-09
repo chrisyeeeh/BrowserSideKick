@@ -36,21 +36,39 @@ struct SearchSettings: View {
 
     var body: some View {
         Form {
+            PaneHero(symbol: "magnifyingglass", color: .orange, title: "Search",
+                     subtitle: "In the command bar, type a keyword like drive or conf and press Tab to search that site. The first engine is the default.")
             Section {
-                Text("In the command bar, type a keyword and press Tab (or a space) to search that site. The first engine is the default.")
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text("Name").frame(width: 130, alignment: .leading)
+                    Text("Keyword").frame(width: 80, alignment: .leading)
+                    Text("URL (%s = search terms)")
+                    Spacer()
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
                 ForEach(model.store.library.searchEngines) { e in
-                    HStack {
+                    HStack(spacing: 8) {
                         TextField("Name", text: binding(e.id, \.name)).frame(width: 130)
                         TextField("Keyword", text: binding(e.id, \.keyword)).frame(width: 80)
                         TextField("URL with %s", text: binding(e.id, \.urlTemplate))
-                        Button { model.store.library.searchEngines.removeAll { $0.id == e.id } } label: { Image(systemName: "minus.circle") }
+                            .overlay(alignment: .trailing) {
+                                if e.urlTemplate.contains("YOUR-SITE") {
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).padding(.trailing, 6)
+                                        .help("Replace YOUR-SITE with your company's Atlassian address")
+                                }
+                            }
+                        Button { model.store.library.searchEngines.removeAll { $0.id == e.id } } label: { Image(systemName: "minus.circle.fill") }
                             .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .help("Remove")
                     }
+                    .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
                 }
                 .onMove { model.store.library.searchEngines.move(fromOffsets: $0, toOffset: $1) }
                 HStack {
-                    Button("Add") { model.store.library.searchEngines.append(SearchEngine(name: "New", keyword: "", urlTemplate: "https://")) }
+                    Button("Add", systemImage: "plus") { model.store.library.searchEngines.append(SearchEngine(name: "New", keyword: "", urlTemplate: "https://")) }
                     Menu("Import from Chrome") {
                         ForEach(model.chromeProfiles) { p in
                             Button(p.name) { importFrom(p.directory) }
@@ -59,9 +77,12 @@ struct SearchSettings: View {
                     .fixedSize()
                 }
                 if let message { Text(message).font(.caption) }
+            } header: {
+                Text("Search engines")
+            } footer: {
+                Text(verbatim: "Drag to reorder. For Confluence, use https://<your-company>.atlassian.net/wiki/search?text=%s").foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
     }
 
     private func importFrom(_ profile: String) {
@@ -79,29 +100,5 @@ struct SearchSettings: View {
                         model.store.library.searchEngines[i][keyPath: path] = v
                     }
                 })
-    }
-}
-
-struct ShortcutSettings: View {
-    let shortcuts: ShortcutManager
-    @State private var tick = 0
-
-    var body: some View {
-        Form {
-            Section {
-                Text("These take over the key only while Chrome is in front. Turn one off to get Chrome's own shortcut back.")
-                    .font(.caption).foregroundStyle(.secondary)
-                ForEach(shortcuts.shortcuts) { s in
-                    Toggle(isOn: Binding(get: { _ = tick; return shortcuts.isEnabled(s) }, set: { shortcuts.setEnabled(s, $0); tick += 1 })) {
-                        HStack {
-                            Text(s.title)
-                            Spacer()
-                            Text(s.keys).font(.system(.body, design: .rounded)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
     }
 }
