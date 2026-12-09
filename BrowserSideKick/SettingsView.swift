@@ -1,14 +1,18 @@
 import SwiftUI
 
 struct SettingsView: View {
+    let shortcuts: ShortcutManager
+
     var body: some View {
         TabView {
             Tab("General", systemImage: "gearshape") { GeneralSettings() }
             Tab("Chrome", systemImage: "puzzlepiece.extension") { ChromeSettings() }
             Tab("Spaces", systemImage: "square.stack") { SpacesSettings() }
+            Tab("Shortcuts", systemImage: "command") { ShortcutSettings(shortcuts: shortcuts) }
+            Tab("Search", systemImage: "magnifyingglass") { SearchSettings() }
             Tab("Import & Export", systemImage: "arrow.up.arrow.down") { DataSettings() }
         }
-        .frame(width: 620, height: 460)
+        .frame(width: 680, height: 500)
     }
 }
 

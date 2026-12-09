@@ -165,7 +165,8 @@ final class SidebarController {
     }
 
     func layout(animated: Bool = false) {
-        let chromeFront = Chrome.isFrontmost || panel.isKeyWindow
+        // BSK_ALWAYS_SHOW=1 keeps the sidebar up without Chrome in front (for screenshots/testing).
+        let chromeFront = Chrome.isFrontmost || panel.isKeyWindow || ProcessInfo.processInfo.environment["BSK_ALWAYS_SHOW"] != nil
         guard chromeFront, let key = model.currentWindow, let live = model.liveWindow(key), live.state != "minimized" else {
             hide(panel); hide(edgePanel)
             if isPeeking { isPeeking = false; stopPeekTimer() }

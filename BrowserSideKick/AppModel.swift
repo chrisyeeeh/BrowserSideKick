@@ -491,6 +491,37 @@ final class AppModel {
         run { [self] in try await bridge.send("setBounds", to: window.profile, args: ["windowId": window.windowId, "bounds": boundsDict(bounds)]) }
     }
 
+    // MARK: Shortcuts and command bar
+
+    func copyActiveURL() {
+        guard let url = currentLiveWindow?.activeTab?.url else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url, forType: .string)
+    }
+
+    func switchTo(spaceAt index: Int) {
+        let spaces = store.library.spaces
+        guard spaces.indices.contains(index) else { return }
+        switchTo(space: spaces[index].id)
+    }
+
+    /// Loads a URL in the current window's active tab (⌘L), or a new tab if there is none.
+    func navigateActiveTab(_ url: String) {
+        guard let w = currentWindow, let tab = currentLiveWindow?.activeTab else { openURL(url); return }
+        run { [self] in try await bridge.send("navigate", to: w.profile, args: ["tabId": tab.id, "url": url]) }
+    }
+
+    /// Every open tab in every connected profile, for "Switch to Tab".
+    var allOpenTabs: [(window: WindowKey, tab: LiveTab)] {
+        bridge.profiles.values.flatMap { p in
+            p.windows.flatMap { w in w.tabs.map { (WindowKey(profile: p.key, windowId: w.id), $0) } }
+        }
+    }
+
+    func activate(tab: LiveTab, in window: WindowKey) {
+        run { [self] in try await bridge.send("activateTab", to: window.profile, args: ["tabId": tab.id]) }
+    }
+
     // MARK: Drag and drop
 
     /// Drag payloads: "tab:<chrome tab id>" for a live tab in the current window, "item:<uuid>" for a saved item.
