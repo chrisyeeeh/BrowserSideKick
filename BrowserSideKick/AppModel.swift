@@ -52,8 +52,14 @@ final class AppModel {
     func showSettings() { onShowSettings?() }
     /// Set when the sidebar should be repositioned (window moved, focus changed, ...).
     @ObservationIgnored var onLayoutChange: (() -> Void)?
-    /// Hook for automatic title tidying of newly saved tabs.
-    @ObservationIgnored var onItemSaved: ((UUID) -> Void)?
+    /// Renames newly saved tabs with Apple Intelligence (Arc's Tidy Titles).
+    var autoTidyTitles = UserDefaults.standard.object(forKey: "autoTidyTitles") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoTidyTitles, forKey: "autoTidyTitles") }
+    }
+    @ObservationIgnored private lazy var tidier = TitleTidier { [weak self] id, title in
+        guard let self, let item = self.store.item(id), !item.titleIsCustom else { return }
+        self.store.updateItem(id) { $0.title = title }
+    }
 
     init() {
         store = LibraryStore()
@@ -358,7 +364,7 @@ final class AppModel {
         let item = SidebarItem.tab(title: tab.displayTitle, url: tab.url, favicon: tab.favIconUrl.isEmpty ? nil : tab.favIconUrl)
         store.withItems(loc ?? .space(space.id)) { $0.insert(item, before: before, intoFolder: intoFolder) }
         tabItems[TabKey(profile: w.profile, tabId: tab.id)] = item.id
-        onItemSaved?(item.id)
+        if autoTidyTitles { tidyTitle(item.id) }
     }
 
     /// Pins the current window's active tab (⌘D).
@@ -516,6 +522,63 @@ final class AppModel {
         let ids = payloads.compactMap { $0.hasPrefix("item:") ? UUID(uuidString: String($0.dropFirst(5))) : nil }
         ids.forEach(unpin(itemID:))
         return !ids.isEmpty
+    }
+
+    // MARK: Titles
+
+    var titleTidyingAvailable: Bool { TitleTidier.isAvailable }
+
+    /// Tidies a saved tab's title. `force` also redoes titles the user typed.
+    func tidyTitle(_ id: UUID, force: Bool = false) {
+        guard let item = store.item(id), let url = item.url, force || !item.titleIsCustom else { return }
+        if force { store.updateItem(id) { $0.titleIsCustom = false } }
+        tidier.enqueue(id: id, title: item.originalTitle ?? item.title, url: url)
+    }
+
+    func tidyAllTitles(in spaceID: UUID) {
+        store.space(spaceID)?.items.allTabs.forEach { tidyTitle($0.id) }
+    }
+
+    func restoreOriginalTitle(_ id: UUID) {
+        store.updateItem(id) { if let o = $0.originalTitle { $0.title = o; $0.titleIsCustom = true } }
+    }
+
+    // MARK: Import and export
+
+    /// Adds Arc spaces and favorites. `profileMap` maps Arc profile dirs to Chrome profile dirs.
+    func importArc(_ result: ArcImporter.Result, includeUnpinned: Bool, profileMap: [String: String]) {
+        for imported in result.spaces where imported.include {
+            var space = imported.space
+            space.profileDir = profileMap[imported.arcProfile] ?? "Default"
+            if includeUnpinned, !imported.unpinned.isEmpty {
+                space.items.append(.folder("Arc Today tabs", children: imported.unpinned))
+            }
+            store.library.spaces.append(space)
+        }
+        for (arcProfile, favs) in result.favorites {
+            let dir = profileMap[arcProfile] ?? "Default"
+            var existing = store.library.favorites[dir] ?? []
+            let have = Set(existing.allTabs.compactMap { $0.url.map(urlKey) })
+            existing += favs.filter { $0.url.map { !have.contains(urlKey($0)) } ?? false }
+            store.library.favorites[dir] = existing
+        }
+    }
+
+    func exportJSON(to url: URL) throws {
+        try LibraryExporter.json(store.library).write(to: url, options: .atomic)
+    }
+
+    func exportBookmarks(to url: URL) throws {
+        let names = Dictionary(chromeProfiles.map { ($0.directory, $0.name) }, uniquingKeysWith: { a, _ in a })
+        try LibraryExporter.bookmarksHTML(store.library, profileNames: names).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// Replaces the library with a backup.
+    func importBackup(from url: URL) throws {
+        store.library = try LibraryExporter.library(fromJSON: Data(contentsOf: url))
+        windowSpaces = [:]
+        tabItems = [:]
+        for key in bridge.connectedProfileKeys { reconcile(profile: key) }
     }
 
     // MARK: Archive

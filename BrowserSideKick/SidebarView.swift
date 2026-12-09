@@ -237,6 +237,9 @@ struct SpaceMenu: View {
     var body: some View {
         if let rename { Button("Rename Space", action: rename) }
         Button("New Folder") { model.newFolder(in: space.id) }
+        if model.titleTidyingAvailable {
+            Button("Tidy All Titles") { model.tidyAllTitles(in: space.id) }
+        }
         Menu("Color") {
             Button("None") { model.store.updateSpace(space.id) { $0.colorHex = nil } }
             ForEach(Color.spacePalette, id: \.self) { hex in
@@ -391,6 +394,12 @@ struct ItemMenu: View {
             Button("Copy Link") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.url ?? "", forType: .string)
+            }
+            if model.titleTidyingAvailable {
+                Button("Tidy Title") { model.tidyTitle(item.id, force: true) }
+            }
+            if item.originalTitle != nil && item.originalTitle != item.title {
+                Button("Use Page Title") { model.restoreOriginalTitle(item.id) }
             }
         }
         if item.isFolder {
