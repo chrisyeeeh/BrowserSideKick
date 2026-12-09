@@ -77,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Snapshot runs share library.json with any running copy; never write it from one.
+        guard ProcessInfo.processInfo.environment["BSK_SNAPSHOT_DIR"] == nil else { return }
         model.store.saveNow()
     }
 

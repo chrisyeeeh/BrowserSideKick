@@ -36,6 +36,8 @@ final class LibraryStore {
     }
 
     func saveNow() {
+        // Debug snapshot runs must not overwrite the library of a copy that's in use.
+        if ProcessInfo.processInfo.environment["BSK_SNAPSHOT_DIR"] != nil { return }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? enc.encode(library) else { return }
