@@ -4,6 +4,15 @@ Status key: **Built, untested** means the code is on the branch but hasn't been 
 on a Mac yet (it was written in a cloud session with no Xcode). **Local** means it needs a Mac to
 work on at all.
 
+**Desktop check, 2026-12-09 (release 1.1):** the branch builds in Debug and Release with no
+warnings or errors; no compile fixes were needed. Settings › General (Favorites), Menu Bar and
+Import & Export render correctly (debug snapshots). Tried live in the app: Menu Bar › Add Current
+Tab pins the front tab with its favicon and title; pasting a link adds it with a tidied title;
+Add Current Tab turns off once that tab is pinned; Remove works. **Not tried yet:** anything that
+needs the sidebar on screen with Chrome in front (favorites reorder and +N tile, copy URL button,
+width popover, Convert to Space, fade-out), opening a pinned link in its profile, the menu bar
+menu itself, and a real backup to iCloud Drive / Google Drive / Dropbox.
+
 ## 1. Turn a folder into a space — Built, untested
 
 Right-click a folder in a space's saved tabs › **Convert to Space**. The new space:
