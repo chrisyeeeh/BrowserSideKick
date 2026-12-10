@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Arc-style sidebar for the focused Chrome window.
 struct SidebarView: View {
@@ -141,20 +143,58 @@ struct VisualEffect: NSViewRepresentable {
 }
 
 
+/// Drag the sidebar's right edge to resize it; double-click the edge for the default width.
 private struct ResizeHandle: View {
     @Environment(SidebarController.self) private var sidebar
     @State private var start: CGFloat?
+    @State private var hovering = false
     var body: some View {
+        let range = SidebarController.widthRange
         Color.clear
-            .frame(width: 5)
+            .frame(width: 6)
+            .overlay(alignment: .trailing) {
+                // A faint grip line shows where to grab.
+                Capsule()
+                    .fill(.secondary.opacity(hovering || start != nil ? 0.5 : 0))
+                    .frame(width: 2, height: 36)
+                    .padding(.trailing, 1)
+            }
             .contentShape(Rectangle())
-            .onHover { inside in inside ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+            .onHover { inside in
+                hovering = inside
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .animation(Motion.hover, value: hovering)
+            .onTapGesture(count: 2) { sidebar.width = SidebarController.defaultWidth }
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { v in
                     if start == nil { start = sidebar.width }
-                    sidebar.width = min(480, max(180, (start ?? 260) + v.translation.width))
+                    sidebar.width = min(range.upperBound, max(range.lowerBound, (start ?? SidebarController.defaultWidth) + v.translation.width))
                 }
                 .onEnded { _ in start = nil })
+            .help("Drag to resize. Double-click for the default width.")
+    }
+}
+
+/// A quick width control: a slider plus a few sizes to snap to.
+private struct WidthPopover: View {
+    @Bindable var sidebar: SidebarController
+    private let presets: [(String, CGFloat)] = [("Narrow", 220), ("Default", SidebarController.defaultWidth), ("Wide", 340)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SidebarWidthControl(sidebar: sidebar)
+            HStack(spacing: 6) {
+                ForEach(presets, id: \.0) { preset in
+                    Button(preset.0) { withAnimation(Motion.space) { sidebar.width = preset.1 } }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .tint(abs(sidebar.width - preset.1) < 1 ? Color.accentColor : nil)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 250)
     }
 }
 
@@ -164,6 +204,7 @@ private struct TopBar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.sidebarWindow) private var fixedWindow
     @Environment(SidebarController.self) private var sidebar
+    @State private var adjustingWidth = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -175,6 +216,18 @@ private struct TopBar: View {
                 }
                 .help(sidebar.mode == .docked ? "Hide sidebar (peek from the left edge)" : "Keep sidebar open")
                 Spacer()
+                Button {
+                    adjustingWidth.toggle()
+                } label: {
+                    Image(systemName: "arrow.left.and.right")
+                        .frame(width: 22, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .help("Sidebar width")
+                .popover(isPresented: $adjustingWidth, arrowEdge: .bottom) {
+                    WidthPopover(sidebar: sidebar)
+                }
+                .onChange(of: adjustingWidth) { _, open in model.isInteracting = open }
                 Menu {
                     Button("New Tab…") { model.onShowCommandBar?(true) }
                     Menu("New Space") {
@@ -205,24 +258,35 @@ private struct TopBar: View {
             .foregroundStyle(.secondary)
             .padding(.top, 10)
 
-            Button {
-                model.onShowCommandBar?(false)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
-                    Text(currentHost).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                Button {
+                    model.onShowCommandBar?(false)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+                        Text(currentHost).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.leading, 8)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
                 }
-                .font(.system(size: 12))
-                .padding(.horizontal, 8)
-                .frame(height: 28)
-                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                if hasWebPage {
+                    CopyURLButton { model.copyActiveURL(in: model.sidebarKey(fixedWindow)) }
+                        .padding(.trailing, 3)
+                }
             }
-            .buttonStyle(.plain)
+            .font(.system(size: 12))
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
+    }
+
+    private var hasWebPage: Bool {
+        guard let key = model.sidebarKey(fixedWindow), let url = model.liveWindow(key)?.activeTab?.url else { return false }
+        return !url.isEmpty
     }
 
     private var currentHost: String {
@@ -232,26 +296,111 @@ private struct TopBar: View {
     }
 }
 
+/// Copies the active tab's URL, with a checkmark for a moment to say it worked.
+private struct CopyURLButton: View {
+    let copy: () -> Bool
+    @State private var copied = false
+    @State private var hovering = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            guard copy() else { return }
+            withAnimation(Motion.hover) { copied = true }
+            resetTask?.cancel()
+            resetTask = Task {
+                try? await Task.sleep(for: .seconds(1.4))
+                guard !Task.isCancelled else { return }
+                withAnimation(Motion.hover) { copied = false }
+            }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "link")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(copied ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 24, height: 22)
+                .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+        .help(copied ? "Copied" : "Copy URL")
+    }
+}
+
 // MARK: - Favorites
 
+/// The favorites icon grid. Columns and the most rows shown come from Settings; when there are
+/// more favorites than fit, the last tile becomes "+N" and unfolds the rest.
 private struct FavoritesGrid: View {
     @Environment(AppModel.self) private var model
+    @Environment(SidebarController.self) private var sidebar
     let profile: String
     @State private var targeted = false
+    @State private var dropTarget: UUID?
+    @State private var expanded = false
+
+    static let spacing: CGFloat = 6
+    static let minTile: CGFloat = 52
 
     var body: some View {
         let favorites = model.store.library.favorites[profile]?.allTabs ?? []
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
-            ForEach(favorites) { item in
-                FavoriteTile(item: item, profile: profile)
+        let columns = columnCount
+        let height = tileHeight(columns: columns)
+        let limit = sidebar.favoriteRows > 0 ? sidebar.favoriteRows * columns : Int.max
+        let overflow = favorites.count > limit
+        let shown = overflow && !expanded ? Array(favorites.prefix(max(0, limit - 1))) : favorites
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: columns), spacing: Self.spacing) {
+            ForEach(shown) { item in
+                FavoriteTile(item: item, profile: profile, height: height, dropTarget: $dropTarget)
+            }
+            if overflow {
+                MoreTile(hidden: favorites.count - shown.count, height: height) {
+                    withAnimation(Motion.rows) { expanded.toggle() }
+                }
             }
         }
         .frame(minHeight: favorites.isEmpty ? 6 : nil)
         .padding(.bottom, 10)
         .background(targeted ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        // Dropped between tiles or on empty space: add at the end. A favorite dragged within the
+        // grid has already moved into place, so leave it there.
         .dropDestination(for: String.self) { items, _ in
-            model.drop(items, to: .favorites(profile))
-        } isTargeted: { targeted = $0 }
+            if items.allSatisfy({ Self.favoriteID(in: $0).map { model.isTopLevelFavorite($0, profile: profile) } ?? false }) { return true }
+            return model.drop(items, to: .favorites(profile))
+        } isTargeted: { targeted = $0 && !Self.isDraggingFavorite(model: model, profile: profile) }
+    }
+
+    /// Fixed columns from Settings, or as many 52 pt tiles as fit.
+    private var columnCount: Int {
+        if sidebar.favoriteColumns > 0 { return sidebar.favoriteColumns }
+        return max(1, Int((contentWidth + Self.spacing) / (Self.minTile + Self.spacing)))
+    }
+
+    /// The grid's width: the sidebar less its own padding.
+    private var contentWidth: CGFloat { sidebar.width - 16 - (sidebar.mode == .docked ? 0 : 8) }
+
+    /// Fewer columns make wider tiles; they grow taller with them so big tiles stay tile-shaped.
+    private func tileHeight(columns: Int) -> CGFloat {
+        guard sidebar.favoriteColumns > 0 else { return 40 }
+        let w = (contentWidth - Self.spacing * CGFloat(columns - 1)) / CGFloat(columns)
+        return min(76, max(36, (w * 0.66).rounded()))
+    }
+
+    static func favoriteID(in payload: String) -> UUID? {
+        payload.hasPrefix("item:") ? UUID(uuidString: String(payload.dropFirst(5))) : nil
+    }
+
+    /// Whether the drag in progress is one of this profile's favorites, read off the drag pasteboard.
+    static func isDraggingFavorite(model: AppModel, profile: String) -> Bool {
+        draggedFavorite(model: model, profile: profile) != nil
+    }
+
+    static func draggedFavorite(model: AppModel, profile: String) -> UUID? {
+        guard let payload = NSPasteboard(name: .drag).string(forType: .string),
+              let id = favoriteID(in: payload), model.isTopLevelFavorite(id, profile: profile) else { return nil }
+        return id
     }
 }
 
@@ -262,6 +411,8 @@ private struct FavoriteTile: View {
     @State private var hovering = false
     let item: SidebarItem
     let profile: String
+    var height: CGFloat = 40
+    @Binding var dropTarget: UUID?
 
     var body: some View {
         let live = model.liveFavoriteTab(item.id, profile: profile)
@@ -269,12 +420,19 @@ private struct FavoriteTile: View {
         Button {
             model.open(itemID: item.id)
         } label: {
-            FaviconView(favicon: live?.1.favIconUrl.nonEmpty ?? item.faviconURL, pageURL: item.url, size: 20)
-                .frame(maxWidth: .infinity, minHeight: 40)
+            FaviconView(favicon: live?.1.favIconUrl.nonEmpty ?? item.faviconURL, pageURL: item.url,
+                        size: min(30, max(20, (height * 0.42).rounded())))
+                .frame(maxWidth: .infinity, minHeight: height)
                 .background(active ? AnyShapeStyle(.background.opacity(0.9)) : AnyShapeStyle(.quaternary.opacity(0.5)),
-                            in: RoundedRectangle(cornerRadius: 8))
+                            in: RoundedRectangle(cornerRadius: height > 48 ? 10 : 8))
                 .overlay(alignment: .bottom) {
                     if live != nil && !active { Circle().fill(.secondary).frame(width: 3, height: 3).padding(.bottom, 4) }
+                }
+                .overlay(alignment: .leading) {
+                    // Where a tab dragged in from the list will land.
+                    if dropTarget == item.id {
+                        Capsule().fill(Color.accentColor).frame(width: 3).padding(.vertical, 6).offset(x: -4.5)
+                    }
                 }
                 .scaleEffect(hovering ? 1.04 : 1)
                 .matchedTab(live.map { "tab-\($0.1.id)" } ?? "item-\(item.id)", in: ns)
@@ -282,10 +440,85 @@ private struct FavoriteTile: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
+        .animation(Motion.hover, value: dropTarget)
         .transition(Motion.rowTransition)
         .help(item.title)
         .draggable(AppModel.payload(item: item.id))
+        .onDrop(of: [.text], delegate: FavoriteDropDelegate(target: item.id, profile: profile, model: model, dropTarget: $dropTarget))
         .contextMenu { ItemMenu(item: item) }
+    }
+}
+
+/// Reordering favorites live: a dragged favorite takes a tile's place as soon as the pointer
+/// reaches it, so the grid makes way while you drag, like the Dock, and letting go just leaves it
+/// there. Tabs and saved items dragged in from the list land before the tile.
+private struct FavoriteDropDelegate: DropDelegate {
+    let target: UUID
+    let profile: String
+    let model: AppModel
+    @Binding var dropTarget: UUID?
+
+    func dropEntered(info: DropInfo) {
+        if let id = FavoritesGrid.draggedFavorite(model: model, profile: profile) {
+            guard id != target else { return }
+            withAnimation(Motion.rows) { model.reorderFavorite(id, onto: target, profile: profile) }
+        } else {
+            dropTarget = target
+        }
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropTarget == target { dropTarget = nil }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dropTarget = nil
+        if FavoritesGrid.draggedFavorite(model: model, profile: profile) != nil { return true }   // already in place
+        if let payload = NSPasteboard(name: .drag).string(forType: .string) {
+            return withAnimation(Motion.rows) { model.drop([payload], to: .favorites(profile), before: target) }
+        }
+        // The drag pasteboard had no plain string: read the payload from the drop itself.
+        let providers = info.itemProviders(for: [.text])
+        let model = model, profile = profile, target = target
+        for provider in providers {
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let payload = (object as? NSString).map({ $0 as String }) else { return }
+                Task { @MainActor in
+                    withAnimation(Motion.rows) { _ = model.drop([payload], to: .favorites(profile), before: target) }
+                }
+            }
+        }
+        return !providers.isEmpty
+    }
+}
+
+/// The last tile when favorites overflow the row limit: "+N" unfolds the rest, a chevron folds them.
+private struct MoreTile: View {
+    let hidden: Int
+    let height: CGFloat
+    let toggle: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: toggle) {
+            Group {
+                if hidden > 0 {
+                    Text("+\(hidden)").font(.system(size: 13, weight: .semibold).monospacedDigit())
+                } else {
+                    Image(systemName: "chevron.up").font(.system(size: 12, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background(.quaternary.opacity(hovering ? 0.7 : 0.3), in: RoundedRectangle(cornerRadius: height > 48 ? 10 : 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+        .help(hidden > 0 ? "Show \(hidden) more" : "Show fewer")
     }
 }
 
@@ -582,6 +815,9 @@ struct ItemMenu: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.url ?? "", forType: .string)
             }
+            if let url = item.url, model.store.location(of: item.id) != .menuBar {
+                Button("Pin to Menu Bar") { model.pinToMenuBar(title: item.title, url: url, favicon: item.faviconURL) }
+            }
             if model.titleTidyingAvailable {
                 Button("Tidy Title") { model.tidyTitle(item.id, force: true) }
             }
@@ -592,6 +828,11 @@ struct ItemMenu: View {
         if item.isFolder {
             Button(item.isExpanded ? "Collapse" : "Expand") {
                 withAnimation(Motion.rows) { model.store.updateItem(item.id) { $0.isExpanded.toggle() } }
+            }
+            if case .space? = model.store.location(of: item.id) {
+                Button("Convert to Space") {
+                    withAnimation(Motion.rows) { _ = model.convertFolderToSpace(item.id) }
+                }
             }
         }
         Divider()
@@ -690,6 +931,7 @@ private struct TabRow: View {
             if let p = model.currentProfile {
                 Button("Add to Favorites") { withAnimation(Motion.rows) { model.pin(tab: tab, to: .favorites(p)) } }
             }
+            Button("Pin to Menu Bar") { model.pinToMenuBar(tab: tab) }
             Menu("Move to Space") {
                 ForEach(model.store.library.spaces.filter { $0.id != model.currentSpace?.id }) { s in
                     Button("\(s.emoji) \(s.name)") { model.move(tab: tab, toSpace: s.id) }

@@ -72,22 +72,24 @@ final class LibraryStore {
 
     // MARK: - Items (pinned trees and favorites)
 
-    /// Where an item lives: a space's pinned tree or a profile's favorites.
+    /// Where an item lives: a space's pinned tree, a profile's favorites, or the menu bar menu.
     enum Location: Hashable {
         case space(UUID)
         case favorites(String)
+        case menuBar
     }
 
     func location(of itemID: UUID) -> Location? {
         for s in library.spaces where s.items.find(itemID) != nil { return .space(s.id) }
         for (p, favs) in library.favorites where favs.find(itemID) != nil { return .favorites(p) }
+        if library.menuBarLinks.find(itemID) != nil { return .menuBar }
         return nil
     }
 
     func item(_ id: UUID) -> SidebarItem? {
         for s in library.spaces { if let i = s.items.find(id) { return i } }
         for favs in library.favorites.values { if let i = favs.find(id) { return i } }
-        return nil
+        return library.menuBarLinks.find(id)
     }
 
     func withItems(_ loc: Location, _ change: (inout [SidebarItem]) -> Void) {
@@ -97,6 +99,7 @@ final class LibraryStore {
             var favs = library.favorites[p] ?? []
             change(&favs)
             library.favorites[p] = favs
+        case .menuBar: change(&library.menuBarLinks)
         }
     }
 

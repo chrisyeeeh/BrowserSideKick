@@ -23,6 +23,31 @@ final class FaviconCache {
 
     func cached(_ key: String) -> NSImage? { cache.object(forKey: key as NSString) }
 
+    /// Where to look for a page's icon: the favicon the tab reported, then the site's /favicon.ico.
+    nonisolated static func sources(favicon: String?, pageURL: String?) -> [String] {
+        var s: [String] = []
+        if let favicon, !favicon.isEmpty { s.append(favicon) }
+        if let pageURL, let u = URL(string: pageURL), let host = u.host(), u.scheme?.hasPrefix("http") == true {
+            s.append("https://\(host)/favicon.ico")
+        }
+        return s
+    }
+
+    /// Loads an icon ahead of time, for places that can only show what's already cached (menus).
+    func prefetch(favicon: String?, pageURL: String?) {
+        let sources = Self.sources(favicon: favicon, pageURL: pageURL)
+        guard !sources.isEmpty else { return }
+        Task { _ = await image(for: sources) }
+    }
+
+    /// A cached icon sized for a menu item, or nil if it hasn't loaded.
+    func menuImage(favicon: String?, pageURL: String?, size: CGFloat = 16) -> NSImage? {
+        guard let image = Self.sources(favicon: favicon, pageURL: pageURL).lazy.compactMap({ self.cached($0) }).first,
+              let copy = image.copy() as? NSImage else { return nil }
+        copy.size = NSSize(width: size, height: size)
+        return copy
+    }
+
     /// Loads the first source that yields an image.
     func image(for sources: [String]) async -> NSImage? {
         for src in sources where !src.isEmpty && !failed.contains(src) {
@@ -60,14 +85,7 @@ struct FaviconView: View {
 
     @State private var image: NSImage?
 
-    private var sources: [String] {
-        var s: [String] = []
-        if let favicon, !favicon.isEmpty { s.append(favicon) }
-        if let pageURL, let u = URL(string: pageURL), let host = u.host(), u.scheme?.hasPrefix("http") == true {
-            s.append("https://\(host)/favicon.ico")
-        }
-        return s
-    }
+    private var sources: [String] { FaviconCache.sources(favicon: favicon, pageURL: pageURL) }
 
     var body: some View {
         Group {

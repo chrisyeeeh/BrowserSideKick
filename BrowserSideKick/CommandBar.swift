@@ -89,6 +89,11 @@ final class CommandBarController {
                                          favicon: item.faviconURL, url: url))
             }
         }
+        for item in model.store.library.menuBarLinks.allTabs {
+            guard let url = item.url, !openURLs.contains(urlKey(url)) else { continue }
+            out.append(CommandResult(kind: .saved(item.id), title: item.title, subtitle: url, badge: "Menu Bar",
+                                     favicon: item.faviconURL, url: url))
+        }
         for a in model.store.library.archivedSpaces {
             for item in a.allLinks {
                 guard let url = item.url else { continue }

@@ -12,6 +12,10 @@ nonisolated struct Library: Codable, Equatable {
     var lastSpaceByProfile: [String: UUID] = [:]
     /// Spaces the user archived, with every URL they held, kept searchable.
     var archivedSpaces: [ArchivedSpace] = []
+    /// Links pinned to the menu bar menu, outside any space (e.g. artifacts, dashboards).
+    var menuBarLinks: [SidebarItem] = []
+    /// Chrome profile menu bar links open in, unless a link names its own. nil: the profile in front.
+    var menuBarProfile: String?
 
     init() {}
 
@@ -24,6 +28,8 @@ nonisolated struct Library: Codable, Equatable {
         searchEngines = try c.decodeIfPresent([SearchEngine].self, forKey: .searchEngines) ?? SearchEngine.defaults
         lastSpaceByProfile = try c.decodeIfPresent([String: UUID].self, forKey: .lastSpaceByProfile) ?? [:]
         archivedSpaces = try c.decodeIfPresent([ArchivedSpace].self, forKey: .archivedSpaces) ?? []
+        menuBarLinks = try c.decodeIfPresent([SidebarItem].self, forKey: .menuBarLinks) ?? []
+        menuBarProfile = try c.decodeIfPresent(String.self, forKey: .menuBarProfile)
     }
 }
 
@@ -72,6 +78,8 @@ nonisolated struct SidebarItem: Codable, Identifiable, Hashable {
     /// True once the user typed a name, so automatic renaming leaves it alone.
     var titleIsCustom = false
     var faviconURL: String?
+    /// Menu bar links only: the Chrome profile this link opens in, overriding the default.
+    var profileDir: String?
 
     var isFolder: Bool { url == nil }
 
