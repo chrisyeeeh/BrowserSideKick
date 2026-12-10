@@ -78,6 +78,17 @@ Everything stays on your Mac. There are no accounts, servers or analytics. Your 
 - **The companion extension** (`BrowserSideKick/ChromeExtension`, Manifest V3) runs in each Chrome profile. It sends the app a snapshot of that profile's windows and tabs whenever they change, and carries out the app's commands: open, focus, move and close tabs, and create, focus and position windows.
 - **The model:** every Chrome window belongs to one space; new windows inherit the space you were in, and after a Chrome restart windows are matched back to spaces by their tabs. A saved tab is bound to at most one tab per window. Favorites are per profile.
 
+### Why a Mac app and not just an extension?
+
+A Chrome extension only sees the profile it's installed in, so an extension alone would give you a separate sidebar for each profile. The app ties them together: one sidebar whose spaces span your work and personal profiles, with each profile's extension reporting to it. Being a Mac app also lets it:
+
+- **Sit beside the window.** The sidebar docks next to Chrome instead of taking width from inside it, and can hide until you move the pointer to the window's edge. Chrome's own side panel can't do either.
+- **Own shortcuts Chrome keeps from extensions**, like ⌘T for the command bar.
+- **Live in the menu bar and Dock**, open at login, and read Arc's sidebar file to import it.
+- **Keep your library in a file you own**, not in one profile's extension storage.
+
+The cost is the setup: the extension is loaded once per profile in Developer mode, and the app places its sidebars around Chrome's windows from the outside.
+
 You need Xcode 26 or later to build it. Open `BrowserSideKick.xcodeproj`, choose your own team under **Signing & Capabilities**, and press ⌘R. There are no third-party dependencies.
 
 | File | What's in it |
