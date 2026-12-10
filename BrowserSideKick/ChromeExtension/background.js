@@ -62,12 +62,17 @@ function send(obj) {
 
 async function buildSnapshot() {
   const windows = await chrome.windows.getAll({ populate: true, windowTypes: ["normal"] });
+  // Tab groups need the tabGroups permission; skip them if this copy doesn't have it yet.
+  const groups = chrome.tabGroups ? await chrome.tabGroups.query({}) : [];
   return windows.map((w) => ({
     id: w.id,
     focused: w.focused,
     state: w.state,
     incognito: w.incognito,
     bounds: { left: w.left, top: w.top, width: w.width, height: w.height },
+    groups: groups
+      .filter((g) => g.windowId === w.id)
+      .map((g) => ({ id: g.id, title: g.title || "", color: g.color || "grey", collapsed: !!g.collapsed })),
     tabs: (w.tabs || []).map((t) => ({
       id: t.id,
       index: t.index,
@@ -78,6 +83,7 @@ async function buildSnapshot() {
       active: t.active,
       pinned: t.pinned,
       audible: !!t.audible,
+      groupId: t.groupId ?? -1,
     })),
   }));
 }
@@ -118,6 +124,10 @@ const commands = {
   },
   async closeTabs({ tabIds }) {
     if (tabIds && tabIds.length) await chrome.tabs.remove(tabIds);
+    return {};
+  },
+  async ungroupTabs({ tabIds }) {
+    if (tabIds && tabIds.length) await chrome.tabs.ungroup(tabIds);
     return {};
   },
   async navigate({ tabId, url }) {
@@ -208,7 +218,7 @@ chrome.tabs.onCreated.addListener((tab) => {
 });
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.url) maybeBind(tabId, change.url);
-  if (change.url || change.title || change.favIconUrl || change.status === "complete" || "audible" in change || "pinned" in change) {
+  if (change.url || change.title || change.favIconUrl || change.status === "complete" || "audible" in change || "pinned" in change || "groupId" in change) {
     sendSnapshot();
   }
 });
@@ -224,6 +234,11 @@ for (const ev of [
   chrome.windows.onBoundsChanged,
 ]) {
   ev.addListener(() => sendSnapshot());
+}
+if (chrome.tabGroups) {
+  for (const ev of [chrome.tabGroups.onCreated, chrome.tabGroups.onUpdated, chrome.tabGroups.onRemoved, chrome.tabGroups.onMoved]) {
+    ev.addListener(() => sendSnapshot());
+  }
 }
 
 chrome.alarms.create("reconnect", { periodInMinutes: 0.5 });

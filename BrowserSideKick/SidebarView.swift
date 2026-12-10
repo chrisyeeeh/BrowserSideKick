@@ -84,13 +84,19 @@ private struct LayoutKey: Hashable {
     var favorites: [UUID]
     var pinned: [UUID]
     var collapsed: Bool
-    var today: [Int]
+    var today: [String]
 
     init(model: AppModel, space: Space, window: WindowKey?) {
         favorites = model.store.library.favorites[space.profileDir]?.allTabs.map(\.id) ?? []
         pinned = PinnedSection.visibleRows(space, model: model, window: window).map(\.id)
         collapsed = space.isCollapsed
-        today = model.todayTabs(in: window).map(\.id)
+        // Groups folding and tabs joining or leaving groups count as layout changes too.
+        today = TodaySection.entries(model: model, window: window).flatMap { entry -> [String] in
+            switch entry {
+            case .tab(let t): ["tab-\(t.id)"]
+            case .group(let g, let tabs, let folded): ["group-\(g.id)"] + (folded ? [] : tabs.map { "tab-\($0.id)" })
+            }
+        }
     }
 }
 
@@ -882,8 +888,21 @@ private struct TodaySection: View {
         .buttonStyle(.plain)
 
         VStack(spacing: 1) {
-            ForEach(tabs) { tab in
-                TabRow(tab: tab).transition(Motion.rowTransition)
+            ForEach(Self.entries(model: model, window: fixedWindow)) { entry in
+                switch entry {
+                case .tab(let tab):
+                    TabRow(tab: tab).transition(Motion.rowTransition)
+                case .group(let group, let members, let folded):
+                    if let key = model.sidebarKey(fixedWindow) {
+                        TabGroupRow(group: group, tabs: members, window: key, folded: folded)
+                            .transition(Motion.rowTransition)
+                        if !folded {
+                            ForEach(members) { tab in
+                                TabRow(tab: tab, depth: 1).transition(Motion.rowTransition)
+                            }
+                        }
+                    }
+                }
             }
         }
         .frame(minHeight: 40, alignment: .top)
@@ -894,10 +913,116 @@ private struct TodaySection: View {
     }
 }
 
+extension TodaySection {
+    /// A Today row: a lone tab, or a Chrome tab group with its unsaved tabs.
+    enum Entry: Identifiable {
+        case tab(LiveTab)
+        case group(LiveTabGroup, [LiveTab], folded: Bool)
+
+        var id: String {
+            switch self {
+            case .tab(let t): "tab-\(t.id)"
+            case .group(let g, _, _): "group-\(g.id)"
+            }
+        }
+    }
+
+    /// A window's Today tabs in tab order, with each group's tabs gathered under it. Saved tabs
+    /// aren't here (they show above), so a group whose tabs are all saved doesn't show.
+    static func entries(model: AppModel, window: WindowKey?) -> [Entry] {
+        guard let key = model.sidebarKey(window) else { return [] }
+        let groups = Dictionary((model.liveWindow(key)?.groups ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: [Entry] = []
+        var slot: [Int: Int] = [:]   // group id -> index in `out`
+        for tab in model.todayTabs(in: key) {
+            guard let gid = tab.group, let group = groups[gid] else { out.append(.tab(tab)); continue }
+            if let i = slot[gid], case .group(let g, let members, let folded) = out[i] {
+                out[i] = .group(g, members + [tab], folded: folded)
+            } else {
+                slot[gid] = out.count
+                out.append(.group(group, [tab], folded: model.isFolded(group, in: key)))
+            }
+        }
+        return out
+    }
+}
+
+/// A Chrome tab group in Today, drawn like a saved folder (its icon in the group's color).
+/// Click to fold; Clear closes its tabs along with the rest of Today.
+private struct TabGroupRow: View {
+    @Environment(AppModel.self) private var model
+    let group: LiveTabGroup
+    let tabs: [LiveTab]
+    let window: WindowKey
+    let folded: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: folded ? "folder.fill" : "folder")
+                .font(.system(size: 12))
+                .frame(width: 16)
+                .foregroundStyle(group.tint)
+                .contentTransition(.symbolEffect(.replace))
+            Text(group.title.isEmpty ? "Tab Group" : group.title).lineLimit(1)
+            Spacer(minLength: 0)
+            if folded {
+                Text("\(tabs.count)")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(.quaternary, in: Capsule())
+            }
+            if hovering {
+                Button { withAnimation(Motion.rows) { model.close(tabs: tabs, in: window) } } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10, weight: .semibold))
+                    .help("Close the group's tabs")
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .background(hovering ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+        .onTapGesture { withAnimation(Motion.rows) { model.toggleFold(group, in: window) } }
+        .help(folded ? "Show the group's tabs" : "Fold the group away")
+        .contextMenu {
+            Button(folded ? "Expand" : "Collapse") { withAnimation(Motion.rows) { model.toggleFold(group, in: window) } }
+            Button("Save Group as Folder") { withAnimation(Motion.rows) { model.saveGroupAsFolder(group, tabs: tabs, in: window) } }
+            Button("Ungroup Tabs") { model.ungroup(tabs, in: window) }
+            Divider()
+            Button("Close Group") { withAnimation(Motion.rows) { model.close(tabs: tabs, in: window) } }
+        }
+    }
+}
+
+extension LiveTabGroup {
+    /// Chrome's group colors, as near as the system palette gets.
+    var tint: Color {
+        switch color {
+        case "blue": .blue
+        case "red": .red
+        case "yellow": .yellow
+        case "green": .green
+        case "pink": .pink
+        case "purple": .purple
+        case "cyan": .cyan
+        case "orange": .orange
+        default: .gray
+        }
+    }
+}
+
 private struct TabRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.rowNamespace) private var ns
     let tab: LiveTab
+    /// Indent: 1 for a tab inside a group.
+    var depth = 0
     @State private var hovering = false
 
     var body: some View {
@@ -913,7 +1038,8 @@ private struct TabRow: View {
             }
         }
         .font(.system(size: 13))
-        .padding(.horizontal, 8)
+        .padding(.leading, 8 + CGFloat(depth) * 14)
+        .padding(.trailing, 8)
         .frame(height: 30)
         .background(tab.active ? AnyShapeStyle(.background.opacity(0.9)) : (hovering ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear)),
                     in: RoundedRectangle(cornerRadius: 7))

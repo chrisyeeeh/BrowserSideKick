@@ -160,15 +160,32 @@ wait the same way.
 - [ ] Toggling quickly (hide, unhide, hide) doesn't leave a window narrowed or a sidebar stuck.
 - [ ] The sidebar material is translucent: check that Chrome resizing underneath doesn't show through.
 
-## 9. Tab groups — Idea
+## 9. Tab groups in Today — Built, untested
 
-Today the extension doesn't send tab groups, so grouped tabs show as ordinary Today tabs in tab
-order, with no group name, color or collapsed state. Clear closes them like any other Today tab,
-including a group Claude in Chrome is working in.
+Chrome tab groups now show in Today, below the saved tabs, drawn like saved folders: a folder icon
+in the group's color, the group's name, its tabs indented underneath. Click to fold (a folded group
+shows its tab count); a group starts folded if it's collapsed in Chrome, and after that folding in
+the sidebar is separate from Chrome's tab strip. **Clear** closes grouped tabs with the rest of Today.
+Right-click a group for Save Group as Folder (saves its tabs as a folder in the space; they move up
+into it), Ungroup Tabs, and Close Group; hovering shows an × to close it.
 
-Plan, if wanted: send `groupId` and group details (`tabGroups` permission), show each group in
-Today as a collapsible header with its name and color, keep grouped tabs out of Clear, and offer
-"Save Group as Folder". Adding a permission means each profile approves the updated extension once.
+Saved tabs that sit in a group still show in the saved list, not under the group, so a group whose
+tabs are all saved doesn't appear in Today.
+
+The extension (now 1.2.0) sends each window's groups and each tab's group, listens for group
+changes, and has an `ungroupTabs` command. It needs the `tabGroups` permission; the app already tells
+an out-of-date extension to reload, which picks up the new manifest. The demo data has a purple
+"Research" group so debug snapshots show it.
+
+Code: `TodaySection.entries`, `TabGroupRow`, `LiveTabGroup.tint` in `SidebarView.swift`; the
+"Tab groups" section of `AppModel`; `LiveTabGroup` in `ChromeBridge.swift`; `background.js`.
+
+- [ ] Builds; debug snapshot shows the Research group.
+- [ ] Each profile's extension reloads to 1.2.0 on its own, and Chrome doesn't turn it off or ask
+      about the new permission (it's an unpacked extension, so it shouldn't).
+- [ ] Claude in Chrome's group appears and updates live as it opens and closes tabs.
+- [ ] Renaming or recoloring a group in Chrome updates the row.
+- [ ] Fold animation, and tabs gliding between a group and the saved list.
 
 ## 10. Hiding Chrome's tab strip — Not possible from the extension
 

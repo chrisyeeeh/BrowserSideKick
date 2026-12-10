@@ -95,8 +95,8 @@ enum Demo {
         return lib
     }
 
-    private static func live(_ id: Int, _ index: Int, _ title: String, _ url: String, active: Bool = false) -> LiveTab {
-        LiveTab(id: id, index: index, url: url, title: title, favIconUrl: icon(url), active: active, pinned: false, audible: false)
+    private static func live(_ id: Int, _ index: Int, _ title: String, _ url: String, active: Bool = false, group: Int? = nil) -> LiveTab {
+        LiveTab(id: id, index: index, url: url, title: title, favIconUrl: icon(url), active: active, pinned: false, audible: false, groupId: group)
     }
 
     /// Open windows per profile; the Northwind window is focused.
@@ -111,9 +111,10 @@ enum Demo {
                                       live(202, 1, "Q3 Roadmap · Northwind", roadmapURL, active: true),
                                       live(203, 2, "Design System – Figma", designURL),
                                       live(204, 3, "Hacker News", "https://news.ycombinator.com"),
-                                      live(205, 4, "matchedGeometryEffect | Apple Developer", "https://developer.apple.com/documentation/swiftui/view/matchedgeometryeffect"),
-                                      live(206, 5, "Q3 planning offsite – Google Docs", "https://docs.google.com/document/d/offsite"),
-                                  ])]),
+                                      live(205, 4, "matchedGeometryEffect | Apple Developer", "https://developer.apple.com/documentation/swiftui/view/matchedgeometryeffect", group: 7),
+                                      live(206, 5, "Q3 planning offsite – Google Docs", "https://docs.google.com/document/d/offsite", group: 7),
+                                  ],
+                                  groups: [LiveTabGroup(id: 7, title: "Research", color: "purple", collapsed: false)])]),
     ]
 }
 #endif

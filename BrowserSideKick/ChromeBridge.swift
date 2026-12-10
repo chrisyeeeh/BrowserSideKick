@@ -20,6 +20,10 @@ nonisolated struct LiveTab: Codable, Hashable, Identifiable {
     let active: Bool
     let pinned: Bool
     let audible: Bool
+    /// The tab group it's in; nil or -1 when it isn't in one (or the extension predates groups).
+    var groupId: Int? = nil
+
+    var group: Int? { groupId.flatMap { $0 >= 0 ? $0 : nil } }
 
     var displayTitle: String { title.isEmpty ? (URL(string: url)?.shortHost ?? url) : title }
 }
@@ -31,8 +35,20 @@ nonisolated struct LiveWindow: Codable, Hashable, Identifiable {
     let incognito: Bool
     let bounds: LiveBounds
     let tabs: [LiveTab]
+    /// The window's tab groups (nil from an extension that predates them).
+    var groups: [LiveTabGroup]? = nil
 
     var activeTab: LiveTab? { tabs.first { $0.active } }
+}
+
+/// A Chrome tab group. Its tabs carry its id as `LiveTab.groupId`.
+nonisolated struct LiveTabGroup: Codable, Hashable, Identifiable {
+    let id: Int
+    let title: String
+    /// Chrome's color name: grey, blue, red, yellow, green, pink, purple, cyan or orange.
+    let color: String
+    /// Folded in Chrome's tab strip.
+    let collapsed: Bool
 }
 
 /// One Chrome profile's extension instance.

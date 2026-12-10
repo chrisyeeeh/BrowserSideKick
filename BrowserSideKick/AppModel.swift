@@ -14,6 +14,12 @@ nonisolated struct TabKey: Hashable {
     let tabId: Int
 }
 
+/// A Chrome tab group, identified across profiles.
+nonisolated struct GroupKey: Hashable {
+    let profile: String
+    let groupId: Int
+}
+
 /// Ties saved spaces and items to live Chrome windows and tabs, and runs every sidebar action.
 ///
 /// Model, Arc-style:
@@ -35,6 +41,8 @@ final class AppModel {
     private(set) var windowSpaces: [WindowKey: UUID] = [:]
     /// Which saved item each live tab belongs to.
     private(set) var tabItems: [TabKey: UUID] = [:]
+    /// Tab groups the user folded or unfolded in the sidebar. Groups not listed follow Chrome.
+    private(set) var groupFolds: [GroupKey: Bool] = [:]
     /// Space chosen for the next window that appears in a profile (set before we open one).
     @ObservationIgnored private var pendingSpaceForProfile: [String: UUID] = [:]
     /// Most recently focused window per space, so switching spaces returns there.
@@ -196,6 +204,8 @@ final class AppModel {
         // observed property re-renders the sidebar, and snapshots arrive on every tab event.
         var spaces = windowSpaces.filter { $0.key.profile != profile || liveWindowIDs.contains($0.key.windowId) }
         var items = tabItems.filter { $0.key.profile != profile || liveTabIDs.contains($0.key.tabId) }
+        let liveGroupIDs = Set(live.flatMap { ($0.groups ?? []).map(\.id) })
+        let folds = groupFolds.filter { $0.key.profile != profile || liveGroupIDs.contains($0.key.groupId) }
         var current = currentWindow
         if let cw = current, cw.profile == profile, !liveWindowIDs.contains(cw.windowId) { current = nil }
 
@@ -244,6 +254,7 @@ final class AppModel {
 
         if spaces != windowSpaces { windowSpaces = spaces }
         if items != tabItems { tabItems = items }
+        if folds != groupFolds { groupFolds = folds }
         if current != currentWindow { currentWindow = current }
 
         rememberURLs(profile: profile, live: live)
@@ -458,6 +469,42 @@ final class AppModel {
     /// Whether `id` is one of a profile's top-level favorites.
     func isTopLevelFavorite(_ id: UUID, profile: String) -> Bool {
         store.library.favorites[profile]?.contains { $0.id == id } ?? false
+    }
+
+    // MARK: Tab groups
+
+    /// Whether a tab group shows folded in the sidebar: as the user left it here, else as in Chrome.
+    func isFolded(_ group: LiveTabGroup, in window: WindowKey) -> Bool {
+        groupFolds[GroupKey(profile: window.profile, groupId: group.id)] ?? group.collapsed
+    }
+
+    func toggleFold(_ group: LiveTabGroup, in window: WindowKey) {
+        groupFolds[GroupKey(profile: window.profile, groupId: group.id)] = !isFolded(group, in: window)
+    }
+
+    /// Saves a group's tabs as a folder at the end of the window's space. The tabs stay open and
+    /// move up into it, as if each had been saved.
+    func saveGroupAsFolder(_ group: LiveTabGroup, tabs: [LiveTab], in window: WindowKey) {
+        guard let spaceID = windowSpaces[window], !tabs.isEmpty else { return }
+        let children = tabs.map { SidebarItem.tab(title: $0.displayTitle, url: $0.url, favicon: $0.favIconUrl.nonEmpty) }
+        store.updateSpace(spaceID) { $0.items.append(.folder(group.title.isEmpty ? "Tab Group" : group.title, children: children)) }
+        for (tab, item) in zip(tabs, children) {
+            tabItems[TabKey(profile: window.profile, tabId: tab.id)] = item.id
+            if autoTidyTitles { tidyTitle(item.id) }
+        }
+    }
+
+    /// Takes tabs out of their group in Chrome; they stay open.
+    func ungroup(_ tabs: [LiveTab], in window: WindowKey) {
+        let ids = tabs.map(\.id)
+        run { [self] in try await bridge.send("ungroupTabs", to: window.profile, args: ["tabIds": ids]) }
+    }
+
+    /// Closes tabs, e.g. a whole group's.
+    func close(tabs: [LiveTab], in window: WindowKey) {
+        let ids = tabs.map(\.id)
+        guard !ids.isEmpty else { return }
+        run { [self] in try await closeTabs(ids, in: window) }
     }
 
     // MARK: Menu bar links
