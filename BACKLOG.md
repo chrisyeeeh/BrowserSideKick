@@ -147,3 +147,32 @@ each link, so backups and Export include them. Code: `MenuBarSettings.swift`, `M
 - [ ] A link set to the work profile opens there while a personal window is in front, and focuses
       an existing tab instead of duplicating it.
 - [ ] "Edit Pinned Links…" opens Settings on the Menu Bar pane, including when Settings is already open.
+
+## 8. Smoother unhide — Built, untested
+
+Hiding looked good because Chrome widens back under a sidebar that's sliding away. Unhiding did the
+opposite: Chrome narrowed straight away while the sidebar was still invisible, so the window jumped
+and left a gap. Now the sidebar slides in over the page first, and Chrome makes room underneath it
+just after it lands (`SidebarController.holdPushWhileSliding`, 0.36 s). The other windows' sidebars
+wait the same way.
+
+- [ ] Unhide with the window against the screen's left edge: no gap or jump.
+- [ ] Toggling quickly (hide, unhide, hide) doesn't leave a window narrowed or a sidebar stuck.
+- [ ] The sidebar material is translucent: check that Chrome resizing underneath doesn't show through.
+
+## 9. Tab groups — Idea
+
+Today the extension doesn't send tab groups, so grouped tabs show as ordinary Today tabs in tab
+order, with no group name, color or collapsed state. Clear closes them like any other Today tab,
+including a group Claude in Chrome is working in.
+
+Plan, if wanted: send `groupId` and group details (`tabGroups` permission), show each group in
+Today as a collapsible header with its name and color, keep grouped tabs out of Clear, and offer
+"Save Group as Folder". Adding a permission means each profile approves the updated extension once.
+
+## 10. Hiding Chrome's tab strip — Not possible from the extension
+
+No extension API can hide or move Chrome's tab strip. Chrome itself now has vertical tabs
+(Settings › Appearance › Tab strip position › Side), which removes the strip across the top but
+adds Chrome's own tab list on the left (it can collapse to icons). It's a browser setting, so the
+app can't turn it on; at most Settings could link to that page.

@@ -144,8 +144,30 @@ final class SidebarController {
             }
             pushed.removeAll()
             lastPush.removeAll()
+        } else {
+            holdPushWhileSliding()
         }
         layout(animated: true)
+    }
+
+    /// Set while the sidebar slides back in. Narrowing Chrome right away made the window jump
+    /// before the sidebar was there to cover the gap; instead the sidebar slides in over the
+    /// page first, and Chrome makes room underneath it once it has landed.
+    @ObservationIgnored private var pushHeld = false
+    @ObservationIgnored private var pushHoldToken = 0
+
+    private func holdPushWhileSliding() {
+        pushHeld = true
+        pushHoldToken += 1
+        let token = pushHoldToken
+        // Just past the slide-in (0.34 s), so the resize happens behind a fully opaque sidebar.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.pushHoldToken == token else { return }
+                self.pushHeld = false
+                self.layout()
+            }
+        }
     }
 
     // MARK: Peek
@@ -263,7 +285,7 @@ final class SidebarController {
         guard win.minX - width < limit - 1 else {
             return NSRect(x: win.minX - width, y: win.minY, width: width, height: win.height)
         }
-        if push {
+        if push && !pushHeld {
             var b = live.bounds
             let shift = Int((limit + width - win.minX).rounded(.up))
             b.left += shift
