@@ -67,6 +67,20 @@ final class SidebarController {
     private(set) var isPeeking = false
     var isVisible: Bool { mode == .docked || isPeeking }
 
+    /// The space's look is being changed from the sidebar. Keeps the sidebar up, as the live preview,
+    /// even if using the controls makes this app the active one instead of Chrome.
+    @ObservationIgnored var isCustomizing = false {
+        didSet {
+            guard oldValue, !isCustomizing else { return }
+            // Hand focus back so the sidebar doesn't vanish when the popover closes.
+            let ownWindowOpen = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+            if isSelfFrontmost, !ownWindowOpen { Chrome.activate() }
+        }
+    }
+    private var isSelfFrontmost: Bool {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+    }
+
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private let panel = FloatingPanel()
     @ObservationIgnored private let edgePanel = FloatingPanel()
@@ -200,7 +214,8 @@ final class SidebarController {
 
     func layout(animated: Bool = false) {
         // BSK_ALWAYS_SHOW=1 keeps the sidebar up without Chrome in front (for screenshots/testing).
-        let chromeFront = Chrome.isFrontmost || panel.isKeyWindow || ProcessInfo.processInfo.environment["BSK_ALWAYS_SHOW"] != nil
+        let chromeFront = Chrome.isFrontmost || panel.isKeyWindow || (isCustomizing && isSelfFrontmost)
+            || ProcessInfo.processInfo.environment["BSK_ALWAYS_SHOW"] != nil
         guard chromeFront, let key = model.currentWindow, let live = model.liveWindow(key), live.state != "minimized" else {
             hide(panel); hide(edgePanel)
             layoutSecondary(current: nil, primary: nil)

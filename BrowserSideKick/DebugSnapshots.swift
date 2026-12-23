@@ -15,7 +15,7 @@ enum DebugSnapshots {
     }
 
     static func run(dir: String, model: AppModel, sidebar: SidebarController, prefs: AppPreferences, shortcuts: ShortcutManager) {
-        if Demo.isOn { ReadmeShots.run(dir: dir, model: model, sidebar: sidebar, prefs: prefs, shortcuts: shortcuts); return }
+        if Demo.isOn, ProcessInfo.processInfo.environment["BSK_SNAPSHOT_ONLY"] == nil { ReadmeShots.run(dir: dir, model: model, sidebar: sidebar, prefs: prefs, shortcuts: shortcuts); return }
         var jobs: [(String, NSSize, AnyView)] = []
         var prepare: [String: () -> Void] = [:]
         for page in SettingsView.Page.allCases {
@@ -51,7 +51,7 @@ enum DebugSnapshots {
                 model.store.updateSpace(id) { $0.pinnedCollapsed = false; $0.colorHex = ThemeSwatch.palette[1].light; $0.colorHexDark = nil; $0.customDark = nil }
             }
         }
-        jobs.append(("theme-picker", NSSize(width: 300, height: 330),
+        jobs.append(("theme-picker", NSSize(width: 300, height: 600),
                      AnyView(SpaceThemePicker(spaceID: model.store.library.spaces.first?.id ?? UUID(), sidebar: sidebar).environment(model))))
         jobs.append(("sidebar-themed", NSSize(width: 300, height: 520),
                      AnyView(SidebarView().environment(model).environment(sidebar))))
@@ -60,15 +60,39 @@ enum DebugSnapshots {
                 model.store.updateSpace(id) { $0.customDark = true; $0.colorHexDark = ThemeSwatch.palette[4].dark }
             }
         }
-        jobs.append(("theme-picker-dark", NSSize(width: 300, height: 400),
-                     AnyView(SpaceThemePicker(spaceID: model.store.library.spaces.first?.id ?? UUID(), sidebar: sidebar).environment(model))))
+        jobs.append(("theme-picker-dark", NSSize(width: 300, height: 760),
+                     AnyView(SpaceThemePicker(spaceID: model.store.library.spaces.first?.id ?? UUID(), sidebar: sidebar, mixing: true).environment(model))))
+        // One look per effect: auto text on a dark color, no gradient, grain, a pale color in Dark Mode.
+        let looks: [(String, (inout Space) -> Void)] = [
+            ("dark-gradient", { $0.colorHex = "#433B3A"; $0.colorStrength = 1.47 }),
+            ("dark-flat", { $0.colorHex = "#433B3A"; $0.colorStrength = 2.4; $0.gradientAmount = 0 }),
+            ("dark-grain", { $0.colorHex = "#34406A"; $0.colorStrength = 3; $0.gradientAmount = 0; $0.textureAmount = 1; $0.fontStyle = "rounded" }),
+            ("pale-grain", { $0.colorHex = "#E6A57A"; $0.colorStrength = 2; $0.textureAmount = 0.5; $0.fontStyle = "serif" }),
+        ]
+        for (name, look) in looks {
+            prepare["look-\(name)"] = {
+                guard let id = model.store.library.spaces.first?.id else { return }
+                demo()
+                model.store.updateSpace(id) { s in
+                    s.pinnedCollapsed = false
+                    s.customDark = nil; s.colorHexDark = nil; s.colorStrength = nil
+                    s.gradientAmount = nil; s.textureAmount = nil; s.textTone = nil; s.fontStyle = nil
+                    look(&s)
+                }
+            }
+            jobs.append(("look-\(name)", NSSize(width: 300, height: 520),
+                         AnyView(SidebarView().environment(model).environment(sidebar))))
+        }
         jobs.append(("settings-window", NSSize(width: 820, height: 600),
                      AnyView(SettingsView(page: .chrome).environment(model).environment(sidebar).environment(prefs).environment(shortcuts))))
         for step in SetupGuide.Step.allCases {
             jobs.append(("setup-\(step.rawValue)", NSSize(width: 640, height: 620),
                          AnyView(SetupGuide(step: step) {}.environment(model).environment(prefs).environment(shortcuts))))
         }
-        _ = 0
+        // BSK_SNAPSHOT_ONLY=theme,look renders just the jobs with those prefixes.
+        if let only = ProcessInfo.processInfo.environment["BSK_SNAPSHOT_ONLY"]?.split(separator: ",") {
+            jobs.removeAll { job in !only.contains { job.0.hasPrefix($0) } }
+        }
         let appearance = ProcessInfo.processInfo.environment["BSK_SNAPSHOT_DARK"] != nil ? NSAppearance(named: .darkAqua) : NSAppearance(named: .aqua)
         Task { @MainActor in
             for (name, size, view) in jobs {
