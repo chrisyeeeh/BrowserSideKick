@@ -50,6 +50,8 @@
 3. The setup guide opens. For each Chrome profile you use, click **Open Extensions**, turn on **Developer mode**, and drag the extension folder from the guide onto the page. Profiles turn green once connected.
 4. Link your spaces to profiles, or import from Arc, and you're set.
 
+When a new version is out, Settings › General shows it with an **Update** button that installs it and reopens the app.
+
 ### Why Developer mode?
 
 The sidebar needs a small companion extension in Chrome to see and arrange your windows and tabs. Chrome on macOS only installs extensions from the Chrome Web Store, so the app ships the extension's files and you load them once per profile. It keeps working across Chrome restarts and updates, and the app reloads it when a new version ships. If your work profile is managed by your company, it may block Developer mode.
@@ -70,7 +72,7 @@ They work only while Chrome is in front. Rebind or turn off any of them in Setti
 
 ## Privacy
 
-Everything stays on your Mac. There are no accounts, servers or analytics. Your spaces and saved tabs live in `~/Library/Application Support/BrowserSideKick/library.json`. The extension talks only to the app, over a WebSocket on `127.0.0.1` that checks a secret generated on your Mac at install. Title tidying uses the on-device Apple Intelligence model. The only network requests the app makes are for site icons, straight to the sites in your tabs.
+Everything stays on your Mac. There are no accounts, servers or analytics. Your spaces and saved tabs live in `~/Library/Application Support/BrowserSideKick/library.json`. The extension talks only to the app, over a WebSocket on `127.0.0.1` that checks a secret generated on your Mac at install. Title tidying uses the on-device Apple Intelligence model. The app makes two kinds of network request: site icons, straight from the sites in your tabs, and a daily check for a new version on GitHub, which you can turn off in Settings › General.
 
 ## How it works
 

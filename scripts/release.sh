@@ -23,6 +23,9 @@
 # Before each release, bump MARKETING_VERSION (e.g. 1.1) and CURRENT_PROJECT_VERSION
 # (always increasing) in the target's build settings.
 #
+# The app's own updater reads the latest GitHub release: tag it v<MARKETING_VERSION> exactly
+# (v1.2 for 1.2) and attach BrowserSideKick.dmg, or existing copies won't install it.
+#
 # Environment
 #   NOTARY_PROFILE  keychain profile name (default: blabberflow-notary)
 #   ALLOW_DIRTY=1   release even with uncommitted changes

@@ -50,7 +50,7 @@ struct SettingsView: View {
         NavigationSplitView {
             List(Page.allCases, selection: $page) { p in
                 Label { Text(p.title) } icon: { SettingsIcon(symbol: p.symbol, color: p.color) }
-                    .badge(p == .chrome ? attentionCount : 0)
+                    .badge(badge(p))
                     .tag(p)
             }
             .navigationSplitViewColumnWidth(200)
@@ -87,6 +87,14 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    private func badge(_ p: Page) -> Int {
+        switch p {
+        case .general: model.updates.pending == nil ? 0 : 1
+        case .chrome: attentionCount
+        default: 0
+        }
+    }
+
     /// Profiles a space uses that aren't connected yet.
     private var attentionCount: Int {
         Set(model.store.library.spaces.map(\.profileDir)).filter { !model.bridge.isConnected($0) }.count
@@ -107,6 +115,9 @@ private struct GeneralSettings: View {
         Form {
             PaneHero(symbol: "gearshape.fill", color: .gray, title: "General",
                      subtitle: "How the sidebar sits beside Chrome, and how BrowserSideKick starts.")
+
+            // First when there's something to install, otherwise out of the way at the end.
+            if model.updates.pending != nil { UpdateSection() }
 
             Section("Sidebar") {
                 HStack(spacing: 12) {
@@ -188,6 +199,8 @@ private struct GeneralSettings: View {
                     Text("Walks through installing the Chrome extension and linking your profiles.")
                 }
             }
+
+            if model.updates.pending == nil { UpdateSection() }
         }
         .onAppear { prefs.refreshLoginStatus() }
     }

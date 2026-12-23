@@ -64,6 +64,9 @@ private struct MenuContent: View {
             }
         }
         Divider()
+        if let release = model.updates.pending {
+            Button("Update to \(release.version)…") { delegate.showSettings(page: .general) }
+        }
         Button("Setup Guide…") { delegate.showSetupGuide() }
         Button("Settings…") { delegate.showSettings() }.keyboardShortcut(",")
         Divider()
