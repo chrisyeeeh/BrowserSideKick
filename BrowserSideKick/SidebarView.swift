@@ -39,7 +39,8 @@ struct SidebarView: View {
         }
         .animation(Motion.space, value: space?.id)
         .environment(\.rowNamespace, rows)
-        .background(SpaceBackground(space: space).animation(Motion.space, value: space?.colorHex))
+        .spaceContentStyle(space)
+        .background(SpaceBackground(space: space).animation(Motion.space, value: space?.id))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .trailing) { ResizeHandle() }
         .padding(sidebar.mode == .docked ? 0 : 4)
@@ -225,7 +226,7 @@ private struct TopBar: View {
                 }
                 .help("Sidebar width")
                 .popover(isPresented: $adjustingWidth, arrowEdge: .bottom) {
-                    WidthPopover(sidebar: sidebar)
+                    WidthPopover(sidebar: sidebar).systemStyle()
                 }
                 .onChange(of: adjustingWidth) { _, open in model.isInteracting = open }
                 Menu {
@@ -543,6 +544,7 @@ private struct SpaceHeader: View {
                 .help("Change emoji")
                 .popover(isPresented: $emojiPicker) {
                     EmojiPicker(emoji: space.emoji) { e in model.store.updateSpace(space.id) { $0.emoji = e } }
+                        .systemStyle()
                 }
                 .onChange(of: emojiPicker) { _, open in model.isInteracting = open }
             if renaming {
@@ -582,9 +584,12 @@ private struct SpaceHeader: View {
             .opacity(hovering ? 1 : 0.55)
             .help("Space options")
             .popover(isPresented: $customizing, arrowEdge: .trailing) {
-                SpaceThemePicker(spaceID: space.id, sidebar: sidebar)
+                SpaceThemePicker(spaceID: space.id, sidebar: sidebar).systemStyle()
             }
-            .onChange(of: customizing) { _, open in model.isInteracting = open }
+            .onChange(of: customizing) { _, open in
+                model.isInteracting = open
+                sidebar.isCustomizing = open
+            }
         }
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.secondary)

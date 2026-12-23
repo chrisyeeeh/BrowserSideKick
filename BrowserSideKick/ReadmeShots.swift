@@ -26,7 +26,7 @@ enum ReadmeShots {
             Shot(name: "sidebar-light", size: NSSize(width: 290, height: 720), view: env(AnyView(SidebarCard()))),
             Shot(name: "sidebar-dark", size: NSSize(width: 290, height: 720), dark: true, view: env(AnyView(SidebarCard()))),
             Shot(name: "command-bar", size: NSSize(width: 620, height: 250), view: env(AnyView(CommandBarCard()))),
-            Shot(name: "theme", size: NSSize(width: 300, height: 340), view: env(AnyView(ThemeCard(spaceID: workID)))),
+            Shot(name: "theme", size: NSSize(width: 300, height: 610), view: env(AnyView(ThemeCard(spaceID: workID)))),
             Shot(name: "settings-general", size: NSSize(width: 820, height: 680), titled: true, view: env(AnyView(SettingsView(page: .general)))),
             Shot(name: "settings-spaces", size: NSSize(width: 820, height: 680), titled: true, view: env(AnyView(SettingsView(page: .spaces)))),
             Shot(name: "settings-shortcuts", size: NSSize(width: 820, height: 680), titled: true, view: env(AnyView(SettingsView(page: .shortcuts)))),

@@ -57,6 +57,14 @@ nonisolated struct Space: Codable, Identifiable, Hashable {
     var customDark: Bool?
     /// How strongly the color washes the sidebar (1 = default).
     var colorStrength: Double?
+    /// 1 (default) is the full fade over the see-through material; 0 is a flat, solid color.
+    var gradientAmount: Double?
+    /// Grain over the color, 0 (default) to 1.
+    var textureAmount: Double?
+    /// "light" or "dark" text; nil picks whichever reads better on the color.
+    var textTone: String?
+    /// `SpaceFont` raw value; nil is the system font.
+    var fontStyle: String?
     /// Saved (pinned) tabs and folders, in sidebar order.
     var items: [SidebarItem] = []
     /// URLs last open in this space's windows, used to re-attach windows after Chrome restarts.
