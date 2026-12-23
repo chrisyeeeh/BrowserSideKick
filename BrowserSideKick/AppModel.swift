@@ -27,6 +27,8 @@ final class AppModel {
     let bridge: ChromeBridge
     /// Scheduled backups to a synced folder.
     let backups: BackupManager
+    /// New versions of the app.
+    let updates = UpdateChecker()
     private(set) var chromeProfiles: [ChromeProfile] = Chrome.profiles()
 
     /// The Chrome window the sidebar is showing (the last focused one).
@@ -92,6 +94,7 @@ final class AppModel {
         ExtensionInstaller.install()
         bridge.start()
         backups.start()
+        updates.start()
         for link in store.library.menuBarLinks.allTabs {
             FaviconCache.shared.prefetch(favicon: link.faviconURL, pageURL: link.url)
         }

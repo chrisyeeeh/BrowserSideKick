@@ -15,6 +15,19 @@ enum DebugSnapshots {
     }
 
     static func run(dir: String, model: AppModel, sidebar: SidebarController, prefs: AppPreferences, shortcuts: ShortcutManager) {
+        // BSK_UPDATE_TEST=1 with BSK_FAKE_VERSION=1.0: updates this copy to the published release,
+        // without reopening it, and writes the outcome to update.txt.
+        if ProcessInfo.processInfo.environment["BSK_UPDATE_TEST"] != nil {
+            Task { @MainActor in
+                await model.updates.check()
+                var log = "check: \(model.updates.state)\n"
+                await model.updates.install(relaunch: false)
+                log += "install: \(model.updates.state)\n"
+                try? log.write(to: URL(filePath: dir).appending(path: "update.txt"), atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if Demo.isOn, ProcessInfo.processInfo.environment["BSK_SNAPSHOT_ONLY"] == nil { ReadmeShots.run(dir: dir, model: model, sidebar: sidebar, prefs: prefs, shortcuts: shortcuts); return }
         var jobs: [(String, NSSize, AnyView)] = []
         var prepare: [String: () -> Void] = [:]
@@ -85,6 +98,15 @@ enum DebugSnapshots {
         }
         jobs.append(("settings-window", NSSize(width: 820, height: 600),
                      AnyView(SettingsView(page: .chrome).environment(model).environment(sidebar).environment(prefs).environment(shortcuts))))
+        prepare["update-available"] = {
+            let page = URL(string: "https://github.com/chrisyeeeh/BrowserSideKick/releases")!
+            model.updates.debugSet(.available(.init(version: "9.9", download: page, sha256: nil, page: page)))
+        }
+        jobs.append(("update-available", NSSize(width: 820, height: 600),
+                     AnyView(SettingsView(page: .general).environment(model).environment(sidebar).environment(prefs).environment(shortcuts))))
+        prepare["update-none"] = { model.updates.debugSet(.upToDate) }
+        jobs.append(("update-none", NSSize(width: 600, height: 1150),
+                     AnyView(SettingsView.pane(.general).environment(model).environment(sidebar).environment(prefs).environment(shortcuts))))
         for step in SetupGuide.Step.allCases {
             jobs.append(("setup-\(step.rawValue)", NSSize(width: 640, height: 620),
                          AnyView(SetupGuide(step: step) {}.environment(model).environment(prefs).environment(shortcuts))))
